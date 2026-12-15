@@ -34,6 +34,15 @@ object AutofillSessionStore {
   private var activeVaultId: String? = null
   private var entries: List<AutofillEntryRecord> = emptyList()
   private var pendingSave: PendingAutofillSave? = null
+  private val unlockListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+  fun addUnlockListener(listener: () -> Unit) {
+    unlockListeners.add(listener)
+  }
+
+  fun removeUnlockListener(listener: () -> Unit) {
+    unlockListeners.remove(listener)
+  }
 
   /** 默认切后台 5 分钟超时自动清空；-1 表示仅手动锁库；0 表示切后台立即清空 */
   private var autoLockTimeoutMs: Long = 300_000L
@@ -163,6 +172,13 @@ object AutofillSessionStore {
       if (backgroundedAtElapsedMs == null) {
         expiresAtElapsedMs = null
         cancelTimerLocked()
+      }
+    }
+    for (listener in unlockListeners) {
+      try {
+        listener()
+      } catch (_: Exception) {
+        // 忽略单个监听器异常
       }
     }
   }

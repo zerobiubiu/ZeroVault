@@ -13,3 +13,4 @@
 | [0005-open-source-and-release-ci.md](0005-open-source-and-release-ci.md) | 已执行 | `0.1.3` | MIT 开源协议、安全 CI 工作流及 GitHub Release 自动打包发布 APK |
 | [0006-security-and-stability-hardening.md](0006-security-and-stability-hardening.md) | 已执行 | `0.1.4` | 全量 Critical/High/Medium 安全与稳定性修复（Autofill 防钓鱼与后台锁库、SAF 写前备份、剪贴板后台清除、KDBX O(N) 优化与偏好持久化） |
 | [0007-kdbx-merge-full-features-generator.md](0007-kdbx-merge-full-features-generator.md) | 已执行 | `0.2.0` | 条目级智能合并、主密码与 KDF 参数在线调整、分组/附件/历史闭环、Steam TOTP/字段引用及 1,296 词高熵生成器 |
+| [0008-ndk-argon2-inline-autofill-r8-ci.md](0008-ndk-argon2-inline-autofill-r8-ci.md) | 已执行 | `0.3.0` | 原生 NDK C/JNI 多线程 libargon2、Android 11+ Inline Autofill 与认证回填、R8 混淆压缩及 CI 原生测试门禁 |

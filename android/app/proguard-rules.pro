@@ -1,10 +1,28 @@
-# Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /usr/local/Cellar/android-sdk/24.3.3/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ZeroVault R8 / ProGuard 正式发布混淆与保留规则
 
-# Add any project specific keep options here:
+# 1. 保留 React Native 原生模块桥接包、@ReactMethod 与 JNI 签名
+-keep class com.zerovault.app.ZeroVaultPackage { *; }
+-keep class com.zerovault.app.MainApplication { *; }
+-keep class com.zerovault.app.MainActivity { *; }
+-keepclassmembers class com.zerovault.app.** {
+    @com.facebook.react.bridge.ReactMethod <methods>;
+}
+-keep class com.zerovault.app.crypto.NativeArgon2 {
+    native <methods>;
+}
+
+# 2. 保留 Android 系统组件（AutofillService 与认证页）
+-keep class com.zerovault.app.autofill.ZeroVaultAutofillService { *; }
+-keep class com.zerovault.app.autofill.AutofillAuthActivity { *; }
+
+# 3. 保留 BouncyCastle 与 OkHttp 反射/加密提供者必需类
+-keep class org.bouncycastle.crypto.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+
+# 4. 保留 AndroidX Autofill Inline UI 绑定类
+-keep class androidx.autofill.inline.** { *; }

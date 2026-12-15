@@ -2,6 +2,14 @@
 
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范，版本号以根 `package.json#version` 为单一事实来源。
 
+## [0.3.0] - 未发布（开发中）
+
+### 新增与性能升级
+
+- **原生 NDK C/JNI 多线程 `libargon2`**：内置零依赖 RFC 9106（BLAKE2b + Argon2d / Argon2id v1.0 & v1.3）C 实现与 `pthread` 多线程并行，内存块全部分配于原生堆（支持高达 512 MiB 且彻底规避 JVM Heap OOM），计算后立即执行防优化清零；JVM 测试或非原生环境无缝回退 BouncyCastle。
+- **Android 11+ Inline Autofill 与无缝认证回填**：`ZeroVaultAutofillService` 接入 `androidx.autofill` `InlineSuggestionUi`，在 Gboard/系统输入法候选条直接渲染解锁提示与匹配凭据；`AutofillAuthActivity` 补齐 `EXTRA_AUTHENTICATION_RESULT` 回填闭环，解锁后自动回填原表单。
+- **R8 混淆压缩与工程化门禁**：Release 构建正式启用 `minifyEnabled true` 与 `shrinkResources true` 并配置完整 `proguard-rules.pro`；支持 `-PzerovaultSplitAbi=true` 按 ABI 拆包；扩充 Android JVM 单元测试（Argon2 交叉向量、ChaCha20/Twofish 往返、Autofill 防钓鱼与 TTL）并纳入 `.github/workflows/ci.yml` 自动校验。
+
 ## [0.2.0] - 未发布（开发中）
 
 ### 新增

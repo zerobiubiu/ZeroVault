@@ -37,7 +37,8 @@ class NativeCryptoModule(reactContext: ReactApplicationContext) :
 
   companion object {
     private const val MAX_RANDOM_BYTES = 1024 * 1024
-    private const val MAX_ARGON2_MEMORY_KIB = 256 * 1024 // JVM 堆安全上限 256 MiB
+    private const val MAX_ARGON2_MEMORY_KIB_NATIVE = 512 * 1024 // 原生 NDK 堆上限 512 MiB
+    private const val MAX_ARGON2_MEMORY_KIB_JVM = 256 * 1024 // JVM 回退上限 256 MiB
     private const val MAX_ARGON2_ITERATIONS = 1000
     private const val MAX_ARGON2_PARALLELISM = 64
     private const val MAX_AES_KDF_ROUNDS = 100_000_000L
@@ -103,8 +104,10 @@ class NativeCryptoModule(reactContext: ReactApplicationContext) :
       var salt: ByteArray? = null
       var output: ByteArray? = null
       try {
+        val useNative = NativeArgon2.isAvailable()
+        val maxMemKiB = if (useNative) MAX_ARGON2_MEMORY_KIB_NATIVE else MAX_ARGON2_MEMORY_KIB_JVM
         require(iterations in 1..MAX_ARGON2_ITERATIONS) { "Argon2 迭代次数超出安全上限: $iterations" }
-        require(memoryKiB in 8..MAX_ARGON2_MEMORY_KIB) { "Argon2 内存参数超出安全上限 (${memoryKiB} KiB)" }
+        require(memoryKiB in 8..maxMemKiB) { "Argon2 内存参数超出安全上限 (${memoryKiB} KiB)" }
         require(parallelism in 1..MAX_ARGON2_PARALLELISM) { "Argon2 并行度参数无效: $parallelism" }
         require(hashLength in 16..1024) { "Argon2 输出长度无效: $hashLength" }
         val bcVersion = when (version) {
@@ -112,18 +115,36 @@ class NativeCryptoModule(reactContext: ReactApplicationContext) :
           0x13 -> Argon2Parameters.ARGON2_VERSION_13
           else -> throw IllegalArgumentException("不支持的 Argon2 版本号: 0x${version.toString(16)}")
         }
-        val type = when (variant) {
-          "argon2d" -> Argon2Parameters.ARGON2_d
-          "argon2id" -> Argon2Parameters.ARGON2_id
+        val (bcType, nativeType) = when (variant) {
+          "argon2d" -> Argon2Parameters.ARGON2_d to NativeArgon2.TYPE_D
+          "argon2id" -> Argon2Parameters.ARGON2_id to NativeArgon2.TYPE_ID
           else -> throw IllegalArgumentException("不支持的 Argon2 变体: $variant")
         }
 
         password = decodeB64(passwordB64)
         salt = decodeB64(saltB64)
         require(salt.size >= 8) { "Argon2 Salt 长度不足 8 字节" }
-        output = ByteArray(hashLength)
 
-        val params = Argon2Parameters.Builder(type)
+        if (useNative) {
+          val nativeOut = NativeArgon2.derive(
+            type = nativeType,
+            version = version,
+            iterations = iterations,
+            memoryKiB = memoryKiB,
+            parallelism = parallelism,
+            password = password,
+            salt = salt,
+            hashLength = hashLength,
+          )
+          if (nativeOut != null) {
+            output = nativeOut
+            promise.resolve(encodeB64(nativeOut))
+            return@launch
+          }
+        }
+
+        output = ByteArray(hashLength)
+        val params = Argon2Parameters.Builder(bcType)
           .withVersion(bcVersion)
           .withIterations(iterations)
           .withMemoryAsKB(memoryKiB)
