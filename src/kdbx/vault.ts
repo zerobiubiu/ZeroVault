@@ -41,6 +41,8 @@ import {
   type VaultAttachmentMeta,
   type VaultCreateOptions,
   type VaultCredentials,
+  type VaultCryptoSettings,
+  type VaultCryptoSettingsPatch,
   type VaultCustomField,
   type VaultEntry,
   type VaultEntryInput,
@@ -48,7 +50,9 @@ import {
   type VaultFormat,
   type VaultGroup,
   type VaultGroupInput,
+  type VaultHistoryDetail,
   type VaultHistorySnapshot,
+  type VaultMergeReport,
   type VaultModel,
 } from './types';
 import {
@@ -538,13 +542,137 @@ class KdbxVaultSession implements VaultModel {
     };
   }
 
+  /**
+   * 解析 KeePass 标准字段引用 `{REF:<WantedField>@<SearchIn>:<Text>}`（防循环引用最大深度 4）。
+   */
+  private resolveFieldReferences(raw: string, depth = 0): string {
+    if (depth >= 4 || !raw.includes('{REF:')) return raw;
+    const fieldCodeMap: Record<string, string> = {
+      T: 'Title',
+      U: 'UserName',
+      P: 'Password',
+      A: 'URL',
+      N: 'Notes',
+    };
+
+    const findEntryByCriteria = (searchIn: string, text: string): XmlElement | null => {
+      const needle = text.trim();
+      if (!needle) return null;
+      const needleLower = needle.toLowerCase();
+      let hit: XmlElement | null = null;
+      const walk = (groupEl: XmlElement): void => {
+        if (hit) return;
+        for (const entryEl of childElements(groupEl, 'Entry')) {
+          if (searchIn === 'I') {
+            const uuidB64 = getChildText(entryEl, 'UUID').trim();
+            let uuidHex = '';
+            try {
+              const rawBytes = fromBase64(uuidB64);
+              uuidHex = Array.from(rawBytes)
+                .map((b) => b.toString(16).padStart(2, '0'))
+                .join('');
+            } catch {
+              uuidHex = '';
+            }
+            if (uuidHex.toLowerCase() === needleLower || uuidB64.toLowerCase() === needleLower) {
+              hit = entryEl;
+              return;
+            }
+          } else if (searchIn === 'O') {
+            for (const strEl of childElements(entryEl, 'String')) {
+              const k = getChildText(strEl, 'Key');
+              if (k && !STANDARD_KEYS.has(k) && this.readStringValue(entryEl, k).toLowerCase() === needleLower) {
+                hit = entryEl;
+                return;
+              }
+            }
+          } else {
+            const targetKey = fieldCodeMap[searchIn];
+            if (targetKey && this.readStringValue(entryEl, targetKey).toLowerCase() === needleLower) {
+              hit = entryEl;
+              return;
+            }
+          }
+        }
+        for (const sub of childElements(groupEl, 'Group')) {
+          walk(sub);
+          if (hit) return;
+        }
+      };
+      walk(this.rootGroupElement);
+      return hit;
+    };
+
+    return raw.replace(/\{REF:([TUPAN])@([ITUPANO]):([^}]+)\}/gi, (full, wantedRaw: string, searchRaw: string, text: string) => {
+      const wantedKey = fieldCodeMap[wantedRaw.toUpperCase()];
+      if (!wantedKey) return full;
+      const targetEl = findEntryByCriteria(searchRaw.toUpperCase(), text);
+      if (!targetEl) return full;
+      const resolved = this.readStringValue(targetEl, wantedKey);
+      return this.resolveFieldReferences(resolved, depth + 1);
+    });
+  }
+
   readField(id: string, key: string): string {
     this.assertUnlocked();
     const ctx = this.findEntryWithContext(id);
     if (!ctx) {
       throw new VaultError('NOT_FOUND', `未找到条目：${id}`);
     }
-    return this.readStringValue(ctx.entryEl, key);
+    const raw = this.readStringValue(ctx.entryEl, key);
+    return this.resolveFieldReferences(raw);
+  }
+
+  readHistoryEntry(entryId: string, historyIndex: number): VaultHistoryDetail {
+    this.assertUnlocked();
+    const ctx = this.findEntryWithContext(entryId);
+    if (!ctx) throw new VaultError('NOT_FOUND', `未找到条目：${entryId}`);
+    const historyEl = firstChildElement(ctx.entryEl, 'History');
+    const snapshots = historyEl ? childElements(historyEl, 'Entry') : [];
+    if (historyIndex < 0 || historyIndex >= snapshots.length) {
+      throw new VaultError('NOT_FOUND', `未找到历史版本 #${historyIndex + 1}`);
+    }
+    const histEl = snapshots[historyIndex];
+    const timesEl = firstChildElement(histEl, 'Times');
+    return {
+      index: historyIndex,
+      title: this.readStringValue(histEl, 'Title'),
+      username: this.readStringValue(histEl, 'UserName'),
+      password: this.readStringValue(histEl, 'Password'),
+      url: this.readStringValue(histEl, 'URL'),
+      notes: this.readStringValue(histEl, 'Notes'),
+      modifiedAt: timesEl ? parseKdbxTime(getChildText(timesEl, 'LastModificationTime')) : null,
+    };
+  }
+
+  restoreHistorySnapshot(entryId: string, historyIndex: number): VaultEntrySummary {
+    this.assertUnlocked();
+    const ctx = this.findEntryWithContext(entryId);
+    if (!ctx) throw new VaultError('NOT_FOUND', `未找到条目：${entryId}`);
+    const historyEl = firstChildElement(ctx.entryEl, 'History');
+    const snapshots = historyEl ? childElements(historyEl, 'Entry') : [];
+    if (historyIndex < 0 || historyIndex >= snapshots.length) {
+      throw new VaultError('NOT_FOUND', `未找到历史版本 #${historyIndex + 1}`);
+    }
+    const targetSnap = snapshots[historyIndex];
+    // 先将当前条目归档进历史，再恢复选中历史快照的全部 String/Tags 字段，确保无损可逆
+    this.appendHistorySnapshot(ctx.entryEl);
+
+    const existingKeys = childElements(ctx.entryEl, 'String').map((s) => getChildText(s, 'Key')).filter(Boolean);
+    for (const k of existingKeys) {
+      this.removeStringKey(ctx.entryEl, k);
+    }
+    for (const strEl of childElements(targetSnap, 'String')) {
+      const k = getChildText(strEl, 'Key');
+      if (!k) continue;
+      const isProt = this.isStringProtected(targetSnap, k);
+      this.setStringValue(ctx.entryEl, k, this.readStringValue(targetSnap, k), isProt);
+    }
+    setChildText(this.state.doc, ctx.entryEl, 'Tags', getChildText(targetSnap, 'Tags'));
+    this.touchTimes(ctx.entryEl, false);
+    this.state.dirty = true;
+    const updated = this.findEntryWithContext(entryId)!;
+    return this.buildSummary(updated.entryEl, updated.groupId, updated.groupPath, updated.recycled);
   }
 
   readTotpConfig(id: string): TotpConfig | null {
@@ -658,6 +786,32 @@ class KdbxVaultSession implements VaultModel {
       }
     }
     this.state.dirty = true;
+  }
+
+  emptyRecycleBin(): number {
+    this.assertUnlocked();
+    const binId = this.recycleBinId;
+    if (!binId) return 0;
+    const binEl = this.findGroupElement(binId);
+    if (!binEl) return 0;
+    let removed = 0;
+    for (const entryEl of childElements(binEl, 'Entry')) {
+      this.releaseSecretsInSubtree(entryEl);
+      binEl.removeChild(entryEl);
+      removed += 1;
+    }
+    for (const subGroup of childElements(binEl, 'Group')) {
+      const countInGroup = (g: XmlElement): number =>
+        childElements(g, 'Entry').length +
+        childElements(g, 'Group').reduce((acc, c) => acc + countInGroup(c), 0);
+      removed += countInGroup(subGroup);
+      this.releaseSecretsInSubtree(subGroup);
+      binEl.removeChild(subGroup);
+    }
+    if (removed > 0) {
+      this.state.dirty = true;
+    }
+    return removed;
   }
 
   private appendHistorySnapshot(entryEl: XmlElement): void {
@@ -919,6 +1073,225 @@ class KdbxVaultSession implements VaultModel {
       setChildText(this.state.doc, this.metaElement, 'DatabaseDescription', patch.description);
     }
     this.state.dirty = true;
+  }
+
+  getCryptoSettings(): VaultCryptoSettings {
+    this.assertUnlocked();
+    return {
+      version: this.state.version,
+      cipher: this.state.cipher,
+      kdf: this.state.kdf.type,
+      kdfIterations: this.state.kdf.iterations !== undefined ? Number(this.state.kdf.iterations) : undefined,
+      kdfMemoryKiB:
+        this.state.kdf.memoryBytes !== undefined
+          ? Math.max(8, Number(this.state.kdf.memoryBytes / 1024n))
+          : undefined,
+      kdfParallelism: this.state.kdf.parallelism,
+      aesRounds: this.state.kdf.rounds !== undefined ? Number(this.state.kdf.rounds) : undefined,
+    };
+  }
+
+  updateCryptoSettings(patch: VaultCryptoSettingsPatch): void {
+    this.assertUnlocked();
+    if (patch.cipher) {
+      if (this.state.version === '3.1' && patch.cipher === 'chacha20') {
+        throw new VaultError('INVALID_EDIT', 'KDBX 3.1 不支持 ChaCha20 加密算法，请使用 KDBX 4.x 数据库。');
+      }
+      this.state.cipher = patch.cipher;
+    }
+    const nextKdfType = patch.kdf ?? this.state.kdf.type;
+    if (this.state.version === '3.1' && nextKdfType !== 'aes-kdf') {
+      throw new VaultError('INVALID_EDIT', 'KDBX 3.1 仅支持 AES-KDF，不支持 Argon2。');
+    }
+    if (nextKdfType === 'aes-kdf') {
+      const rounds = Math.max(1000, Math.min(10_000_000, Math.floor(patch.aesRounds ?? Number(this.state.kdf.rounds ?? 60000n))));
+      this.state.kdf = {
+        type: 'aes-kdf',
+        salt: this.state.kdf.salt,
+        rounds: BigInt(rounds),
+      };
+    } else {
+      const iterations = Math.max(1, Math.min(100, Math.floor(patch.kdfIterations ?? Number(this.state.kdf.iterations ?? 2n))));
+      const memoryKiB = Math.max(
+        1024,
+        Math.min(
+          256 * 1024,
+          Math.floor(patch.kdfMemoryKiB ?? Number((this.state.kdf.memoryBytes ?? 16n * 1024n * 1024n) / 1024n)),
+        ),
+      );
+      const parallelism = Math.max(1, Math.min(16, Math.floor(patch.kdfParallelism ?? this.state.kdf.parallelism ?? 2)));
+      this.state.kdf = {
+        type: nextKdfType,
+        salt: this.state.kdf.salt,
+        iterations: BigInt(iterations),
+        memoryBytes: BigInt(memoryKiB) * 1024n,
+        parallelism,
+        version: this.state.kdf.version ?? 0x13,
+      };
+    }
+    this.state.dirty = true;
+  }
+
+  private getEntryTimestampMs(entryEl: XmlElement): number {
+    const timesEl = firstChildElement(entryEl, 'Times');
+    const iso = timesEl ? parseKdbxTime(getChildText(timesEl, 'LastModificationTime')) : null;
+    const ms = iso ? Date.parse(iso) : 0;
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  private isEntryContentEqual(localEl: XmlElement, remote: KdbxVaultSession, remoteEl: XmlElement): boolean {
+    const localMap = new Map<string, { val: string; prot: boolean }>();
+    for (const s of childElements(localEl, 'String')) {
+      const k = getChildText(s, 'Key');
+      if (k) localMap.set(k, { val: this.readStringValue(localEl, k), prot: this.isStringProtected(localEl, k) });
+    }
+    const remoteMap = new Map<string, { val: string; prot: boolean }>();
+    for (const s of childElements(remoteEl, 'String')) {
+      const k = getChildText(s, 'Key');
+      if (k) remoteMap.set(k, { val: remote.readStringValue(remoteEl, k), prot: remote.isStringProtected(remoteEl, k) });
+    }
+    if (localMap.size !== remoteMap.size) return false;
+    for (const [k, lv] of localMap) {
+      const rv = remoteMap.get(k);
+      if (!rv || rv.val !== lv.val || rv.prot !== lv.prot) return false;
+    }
+    return getChildText(localEl, 'Tags').trim() === getChildText(remoteEl, 'Tags').trim();
+  }
+
+  private copyEntryDataInto(targetEl: XmlElement, remote: KdbxVaultSession, remoteEl: XmlElement): void {
+    const oldKeys = childElements(targetEl, 'String').map((s) => getChildText(s, 'Key')).filter(Boolean);
+    for (const k of oldKeys) {
+      this.removeStringKey(targetEl, k);
+    }
+    for (const strEl of childElements(remoteEl, 'String')) {
+      const k = getChildText(strEl, 'Key');
+      if (!k) continue;
+      this.setStringValue(targetEl, k, remote.readStringValue(remoteEl, k), remote.isStringProtected(remoteEl, k));
+    }
+    setChildText(this.state.doc, targetEl, 'Tags', getChildText(remoteEl, 'Tags'));
+    setChildText(this.state.doc, targetEl, 'IconID', getChildText(remoteEl, 'IconID') || '0');
+    const remoteTimes = firstChildElement(remoteEl, 'Times');
+    if (remoteTimes) {
+      const localTimes = getOrCreateChild(this.state.doc, targetEl, 'Times');
+      for (const tag of ['CreationTime', 'LastModificationTime', 'LastAccessTime', 'Expires', 'ExpiryTime', 'UsageCount']) {
+        const val = getChildText(remoteTimes, tag);
+        if (val) {
+          const parsedIso = tag.endsWith('Time') ? parseKdbxTime(val) : null;
+          setChildText(this.state.doc, localTimes, tag, parsedIso ? formatKdbxTime(parsedIso, this.isKdbx4) : val);
+        }
+      }
+    }
+  }
+
+  private appendExternalEntryAsHistory(targetEl: XmlElement, remote: KdbxVaultSession, remoteEl: XmlElement): void {
+    const snap = this.state.doc.createElement('Entry');
+    setChildText(this.state.doc, snap, 'UUID', getChildText(targetEl, 'UUID').trim());
+    this.copyEntryDataInto(snap, remote, remoteEl);
+    const historyEl = getOrCreateChild(this.state.doc, targetEl, 'History');
+    historyEl.appendChild(snap);
+    const maxItems = Number.parseInt(getChildText(this.metaElement, 'HistoryMaxItems') || '10', 10) || 10;
+    const snapshots = childElements(historyEl, 'Entry');
+    while (snapshots.length > maxItems) {
+      const oldest = snapshots.shift()!;
+      this.releaseSecretsInSubtree(oldest);
+      historyEl.removeChild(oldest);
+    }
+  }
+
+  mergeWith(other: VaultModel): VaultMergeReport {
+    this.assertUnlocked();
+    if (!(other instanceof KdbxVaultSession)) {
+      throw new VaultError('INVALID_EDIT', '只能与有效的 KDBX 会话执行合并。');
+    }
+    other.assertUnlocked();
+
+    let addedGroups = 0;
+    let addedEntries = 0;
+    let updatedEntries = 0;
+    let preservedHistorySnapshots = 0;
+
+    // 1. 合并分组树（跳过对方根分组与回收站，将对方根下子分组挂到本地根下）
+    const remoteGroups = other.listGroups();
+    const remoteRootId = remoteGroups.find((g) => g.parentId === null)?.id ?? null;
+    const localRootId = getChildText(this.rootGroupElement, 'UUID').trim();
+    const groupIdMap = new Map<string, string>();
+    if (remoteRootId) groupIdMap.set(remoteRootId, localRootId);
+
+    for (const rg of remoteGroups) {
+      if (rg.parentId === null) continue;
+      if (rg.isRecycleBin) {
+        const localBin = this.ensureRecycleBinGroup();
+        groupIdMap.set(rg.id, getChildText(localBin, 'UUID').trim());
+        continue;
+      }
+      const existing = this.findGroupElement(rg.id);
+      if (existing) {
+        groupIdMap.set(rg.id, rg.id);
+      } else {
+        const mappedParentId = rg.parentId ? groupIdMap.get(rg.parentId) ?? localRootId : localRootId;
+        const parentEl = this.findGroupElement(mappedParentId) ?? this.rootGroupElement;
+        const newGroupEl = this.state.doc.createElement('Group');
+        setChildText(this.state.doc, newGroupEl, 'UUID', rg.id);
+        setChildText(this.state.doc, newGroupEl, 'Name', rg.name);
+        setChildText(this.state.doc, newGroupEl, 'Notes', rg.notes);
+        setChildText(this.state.doc, newGroupEl, 'IconID', String(rg.iconId));
+        this.touchTimes(newGroupEl, true);
+        parentEl.appendChild(newGroupEl);
+        groupIdMap.set(rg.id, rg.id);
+        addedGroups += 1;
+      }
+    }
+
+    // 2. 合并条目（按 UUID 对齐）
+    for (const remoteSummary of other.listEntries({ includeRecycled: true })) {
+      const remoteCtx = other.findEntryWithContext(remoteSummary.id);
+      if (!remoteCtx) continue;
+      const localCtx = this.findEntryWithContext(remoteSummary.id);
+
+      if (!localCtx) {
+        const targetGroupId = groupIdMap.get(remoteCtx.groupId) ?? localRootId;
+        const targetGroupEl = this.findGroupElement(targetGroupId) ?? this.rootGroupElement;
+        const newEntryEl = this.state.doc.createElement('Entry');
+        setChildText(this.state.doc, newEntryEl, 'UUID', remoteSummary.id);
+        this.copyEntryDataInto(newEntryEl, other, remoteCtx.entryEl);
+        targetGroupEl.appendChild(newEntryEl);
+        // 迁移附件字节
+        for (const att of other.getEntry(remoteSummary.id).attachments) {
+          try {
+            const raw = other.readAttachment(remoteSummary.id, att.id);
+            this.addAttachment(remoteSummary.id, att.name, raw);
+          } catch {
+            // 忽略缺失附件
+          }
+        }
+        addedEntries += 1;
+        continue;
+      }
+
+      if (this.isEntryContentEqual(localCtx.entryEl, other, remoteCtx.entryEl)) {
+        continue;
+      }
+
+      const localTs = this.getEntryTimestampMs(localCtx.entryEl);
+      const remoteTs = other.getEntryTimestampMs(remoteCtx.entryEl);
+      if (remoteTs > localTs) {
+        // 远端更新：把本地版本压入历史快照，以远端内容更新当前条目
+        this.appendHistorySnapshot(localCtx.entryEl);
+        this.copyEntryDataInto(localCtx.entryEl, other, remoteCtx.entryEl);
+        updatedEntries += 1;
+        preservedHistorySnapshots += 1;
+      } else {
+        // 本地较新或同时间戳冲突：保留本地为主版本，将远端内容安全归档进历史快照
+        this.appendExternalEntryAsHistory(localCtx.entryEl, other, remoteCtx.entryEl);
+        preservedHistorySnapshots += 1;
+      }
+    }
+
+    if (addedGroups > 0 || addedEntries > 0 || updatedEntries > 0 || preservedHistorySnapshots > 0) {
+      this.state.dirty = true;
+    }
+
+    return { addedGroups, addedEntries, updatedEntries, preservedHistorySnapshots };
   }
 
   changeCredentials(credentials: VaultCredentials): void {

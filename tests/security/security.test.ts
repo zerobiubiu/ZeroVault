@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createFallbackCryptoProvider } from '../../src/kdbx';
 import {
+  evaluatePassphraseStrength,
   evaluatePasswordStrength,
   generatePassphrase,
   generatePassword,
   generatePin,
+  PASSPHRASE_WORDLIST,
   shouldAutoLock,
 } from '../../src/security';
 
@@ -49,8 +51,21 @@ describe('密码生成器、强度评估与自动锁库', () => {
     expect(shouldAutoLock(50_000, 10_000, 60_000)).toBe(true);
   });
 
-  it('生成器遇到 NaN 长度安全回退为合法默认值', () => {
+  it('生成器遇到 NaN 长度安全回退为合法默认值；1296 词表无重复且评估真实词组熵与 l33t 弱口令', () => {
     expect(generatePassword({ length: Number.NaN, uppercase: true, lowercase: true, digits: true, symbols: false, excludeAmbiguous: true }, crypto)).toHaveLength(20);
     expect(generatePin(Number.NaN, crypto)).toMatch(/^\d{6}$/);
+
+    // 1,296 词表校验
+    expect(PASSPHRASE_WORDLIST).toHaveLength(1296);
+    expect(new Set(PASSPHRASE_WORDLIST).size).toBe(1296);
+
+    // 真实词组熵（6 词 + 2 位数字 ≈ 68–72 bits，而非虚报 >100 bits）
+    const pReport = evaluatePassphraseStrength({ wordCount: 6, separator: '-', capitalize: true, includeNumber: true });
+    expect(pReport.entropyBits).toBeGreaterThanOrEqual(66);
+    expect(pReport.entropyBits).toBeLessThanOrEqual(76);
+
+    // l33t 变形弱口令识别
+    expect(evaluatePasswordStrength('P@ssw0rd!').level).toBe('very-weak');
+    expect(evaluatePasswordStrength('@dm1n123').level).toBe('very-weak');
   });
 });

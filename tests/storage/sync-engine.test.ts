@@ -159,5 +159,39 @@ describe('WebDAV 同步状态机、冲突防护与硬件封包存储', () => {
 
     await store.saveSealedWebDavSecrets('v1', { vaultPassword: 'wp1', remoteKeyPassword: 'kp2' });
     expect(await store.loadSealedWebDavSecrets('v1')).toEqual({ vaultPassword: 'wp1', remoteKeyPassword: 'kp2' });
+
+    // 应用偏好持久化
+    await store.saveAppPreferences({ autoLockTimeoutMs: 60_000, secureScreenEnabled: false, themeMode: 'dark' });
+    expect(await store.loadAppPreferences()).toEqual({
+      autoLockTimeoutMs: 60_000,
+      secureScreenEnabled: false,
+      themeMode: 'dark',
+    });
+  });
+
+  it('resolveWebDavConflict 支持 merge-local-and-remote 条目级合并并带 If-Match 推回', async () => {
+    const server = new InMemoryWebDavServer(new Uint8Array([3, 3, 3]), '"etag-r2"');
+    const client = new WebDavClient(server.fetcher);
+    const mergedBytes = new Uint8Array([9, 8, 7, 6]);
+    const res = await resolveWebDavConflict({
+      resolution: 'merge-local-and-remote',
+      client,
+      url: 'https://dav.example.com/vault.kdbx',
+      localBytes: new Uint8Array([1, 2]),
+      remoteBytes: new Uint8Array([3, 3, 3]),
+      remoteHash: hashBytes(new Uint8Array([3, 3, 3])),
+      remoteEtag: '"etag-r2"',
+      syncMeta: {
+        baseHash: null,
+        baseEtag: '"etag-r1"',
+        localHash: hashBytes(new Uint8Array([1, 2])),
+        lastSyncedAt: null,
+        state: 'conflict',
+      },
+      mergeVaults: async () => mergedBytes,
+    });
+    expect(Array.from(server.data)).toEqual([9, 8, 7, 6]);
+    expect(res.syncMeta.state).toBe('clean');
+    expect(res.syncMeta.baseHash).toBe(hashBytes(mergedBytes));
   });
 });

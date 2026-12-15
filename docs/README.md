@@ -29,6 +29,7 @@
 | [0004-0.1.3 移除安全体检（Watchtower）模块](changes/0004-remove-watchtower.md) | 变更记录 | 已执行 | 移除安全体检引擎、页面与导航，精简为密码库/生成器/设置三栏 |
 | [0005-MIT 开源与 GitHub Actions APK 自动发布](changes/0005-open-source-and-release-ci.md) | 变更记录 | 已执行 | 添加 MIT 协议、安全 CI 门禁与 v* 标签自动构建发布 Android Release APK |
 | [0006-0.1.4 全量安全加固与稳定性缺陷修复](changes/0006-security-and-stability-hardening.md) | 变更记录 | 已执行 | Autofill 防钓鱼与后台 TTL 锁库、SAF 写前备份、剪贴板后台清除、KDBX O(N) 流加密与设置持久化 |
+| [0007-0.2.0 条目级智能合并、KDBX 功能闭环与 1,296 词高熵生成器](changes/0007-kdbx-merge-full-features-generator.md) | 变更记录 | 已执行 | KDBX 条目级合并、主密码/KDF 参数调整、分组/附件/历史管理、Steam TOTP、字段引用与 1,296 词表 |
 
 ### 问题排查 (`docs/troubleshooting/`)
 

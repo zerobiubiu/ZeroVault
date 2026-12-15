@@ -3,12 +3,18 @@
  */
 import React from 'react';
 import { Text, View } from 'react-native';
-import { evaluatePasswordStrength } from '../../security';
+import { evaluatePasswordStrength, type PasswordStrengthReport } from '../../security';
 import { useTheme } from '../../theme';
 
-export function StrengthMeter({ password }: { readonly password: string }): React.JSX.Element {
+export function StrengthMeter({
+  password,
+  overrideReport,
+}: {
+  readonly password: string;
+  readonly overrideReport?: PasswordStrengthReport;
+}): React.JSX.Element {
   const { colors, radius, fontSize, fontWeight } = useTheme();
-  const report = evaluatePasswordStrength(password);
+  const report = overrideReport ?? evaluatePasswordStrength(password);
   const activeSegments =
     report.level === 'very-weak'
       ? 1

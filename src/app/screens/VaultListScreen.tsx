@@ -4,14 +4,15 @@
  * - 仅消费 VaultEntrySummary 摘要，按需读密码复制。
  */
 import React, { useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { VaultEntrySummary } from '../../kdbx';
 import { useTheme } from '../../theme';
-import { AlertBanner, Badge, Button, EmptyState } from '../components/Primitives';
+import { AlertBanner, Badge, Button, EmptyState, FormField, SectionHeader, SurfaceCard } from '../components/Primitives';
 import { ContentFrame, ScreenHeader, useSafeInsets } from '../components/SafeLayout';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
 type FilterChip = 'all' | 'totp' | 'expired' | 'recycle' | `group:${string}`;
+type SortMode = 'modified' | 'title' | 'created';
 
 function syncBadgeMeta(state: string): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' } {
   switch (state) {
@@ -50,6 +51,9 @@ export function VaultListScreen({
     pendingAutofillSave,
     lockVault,
     syncActiveVault,
+    upsertGroup,
+    deleteGroup,
+    emptyRecycleBin,
     readEntryField,
     copySensitive,
     dismissPendingAutofillSave,
@@ -58,6 +62,11 @@ export function VaultListScreen({
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterChip>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('modified');
+  const [groupManagerOpen, setGroupManagerOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [groupBusy, setGroupBusy] = useState(false);
 
   const activeEntries = useMemo(() => entries.filter((e) => !e.recycled), [entries]);
   const recycledCount = entries.length - activeEntries.length;
@@ -93,7 +102,7 @@ export function VaultListScreen({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return entries.filter((item) => {
+    const list = entries.filter((item) => {
       if (filter === 'recycle') {
         if (!item.recycled) return false;
       } else {
@@ -115,7 +124,14 @@ export function VaultListScreen({
         item.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [entries, filter, groupSubtreeMap, query]);
+    return [...list].sort((a, b) => {
+      if (sortMode === 'title') return a.title.localeCompare(b.title);
+      if (sortMode === 'created') {
+        return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+      }
+      return (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? '');
+    });
+  }, [entries, filter, groupSubtreeMap, query, sortMode]);
 
   const syncBadge = syncBadgeMeta(activeProfile?.syncMeta.state ?? 'unknown');
 
@@ -289,22 +305,34 @@ export function VaultListScreen({
           }}
         >
           <ContentFrame>
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="搜索"
-              placeholderTextColor={colors.textMuted}
-              style={{
-                backgroundColor: colors.surface,
-                color: colors.text,
-                borderColor: colors.border,
-                borderWidth: 1,
-                borderRadius: radius.md,
-                paddingHorizontal: 14,
-                minHeight: 44,
-                fontSize: fontSize.sm,
-              }}
-            />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="搜索"
+                placeholderTextColor={colors.textMuted}
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.surface,
+                  color: colors.text,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: radius.md,
+                  paddingHorizontal: 14,
+                  minHeight: 44,
+                  fontSize: fontSize.sm,
+                }}
+              />
+              <Button
+                label={sortMode === 'modified' ? '最近' : sortMode === 'title' ? 'A-Z' : '创建'}
+                variant="secondary"
+                compact
+                onPress={() =>
+                  setSortMode((m) => (m === 'modified' ? 'title' : m === 'title' ? 'created' : 'modified'))
+                }
+              />
+              <Button label="分组" variant="ghost" compact onPress={() => setGroupManagerOpen(true)} />
+            </View>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -360,6 +388,37 @@ export function VaultListScreen({
         </View>
       ) : null}
 
+      {filter === 'recycle' && recycledCount > 0 ? (
+        <View
+          style={{
+            paddingBottom: spacing['2'],
+            paddingLeft: spacing['4'] + insets.left,
+            paddingRight: spacing['4'] + insets.right,
+          }}
+        >
+          <ContentFrame>
+            <Button
+              label={`清空回收站 (${recycledCount})`}
+              variant="danger-ghost"
+              compact
+              onPress={() => {
+                Alert.alert('清空回收站', `永久删除回收站内全部 ${recycledCount} 条记录？此操作不可撤销。`, [
+                  { text: '取消', style: 'cancel' },
+                  {
+                    text: '清空',
+                    style: 'destructive',
+                    onPress: async () => {
+                      await emptyRecycleBin();
+                      setFilter('all');
+                    },
+                  },
+                ]);
+              }}
+            />
+          </ContentFrame>
+        </View>
+      ) : null}
+
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
@@ -410,6 +469,146 @@ export function VaultListScreen({
             + 新建
           </Text>
         </Pressable>
+      ) : null}
+
+      {/* 分组管理内嵌覆盖层（位于宿主 Activity 内，完整受 FLAG_SECURE 防截屏保护） */}
+      {groupManagerOpen ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: colors.background,
+          }}
+        >
+          <ScreenHeader
+            title="分组管理"
+            right={
+              <Button
+                label="完成"
+                variant="ghost"
+                compact
+                onPress={() => {
+                  setGroupManagerOpen(false);
+                  setEditingGroupId(null);
+                  setNewGroupName('');
+                }}
+              />
+            }
+          />
+          <ScrollView
+            contentContainerStyle={{
+              padding: spacing['4'],
+              gap: spacing['4'],
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <ContentFrame style={{ gap: spacing['4'] }}>
+              <SurfaceCard>
+                <SectionHeader title={editingGroupId ? '重命名分组' : '新建分组'} />
+                <FormField
+                  label="分组名称"
+                  value={newGroupName}
+                  onChangeText={setNewGroupName}
+                  placeholder="工作 / 金融 / 服务器"
+                />
+                <View style={{ flexDirection: 'row', gap: spacing['2'] }}>
+                  <Button
+                    label={editingGroupId ? '保存重命名' : '创建分组'}
+                    loading={groupBusy}
+                    style={{ flex: 1 }}
+                    onPress={async () => {
+                      if (!newGroupName.trim()) return;
+                      setGroupBusy(true);
+                      try {
+                        await upsertGroup({
+                          id: editingGroupId ?? undefined,
+                          name: newGroupName.trim(),
+                        });
+                        setEditingGroupId(null);
+                        setNewGroupName('');
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : String(err), 'danger');
+                      } finally {
+                        setGroupBusy(false);
+                      }
+                    }}
+                  />
+                  {editingGroupId ? (
+                    <Button
+                      label="取消"
+                      variant="secondary"
+                      onPress={() => {
+                        setEditingGroupId(null);
+                        setNewGroupName('');
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </SurfaceCard>
+
+              <SurfaceCard>
+                <SectionHeader title={`已有分组 (${groups.filter((g) => !g.isRecycleBin && g.parentId !== null).length})`} />
+                {groups
+                  .filter((g) => !g.isRecycleBin && g.parentId !== null)
+                  .map((g) => (
+                    <View
+                      key={g.id}
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        paddingVertical: 10,
+                        borderTopWidth: 1,
+                        borderTopColor: colors.border,
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={{ color: colors.text, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                          {g.name}
+                        </Text>
+                        <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: fontSize.xs, marginTop: 2 }}>
+                          {g.path} · {g.entryCount} 条
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
+                        <Button
+                          label="重命名"
+                          variant="ghost"
+                          compact
+                          onPress={() => {
+                            setEditingGroupId(g.id);
+                            setNewGroupName(g.name);
+                          }}
+                        />
+                        <Button
+                          label="删除"
+                          variant="danger-ghost"
+                          compact
+                          onPress={() => {
+                            Alert.alert('删除分组', `将分组「${g.name}」移入回收站？`, [
+                              { text: '取消', style: 'cancel' },
+                              {
+                                text: '删除',
+                                style: 'destructive',
+                                onPress: async () => {
+                                  await deleteGroup(g.id, false);
+                                  if (filter === `group:${g.id}`) setFilter('all');
+                                },
+                              },
+                            ]);
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ))}
+              </SurfaceCard>
+            </ContentFrame>
+          </ScrollView>
+        </View>
       ) : null}
     </View>
   );

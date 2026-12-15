@@ -94,6 +94,7 @@ export interface BiometricUnlockSecret {
 }
 
 export type ConflictResolution =
+  | 'merge-local-and-remote'
   | 'keep-local-overwrite-remote'
   | 'use-remote-discard-local'
   | 'save-local-recovery-then-use-remote';

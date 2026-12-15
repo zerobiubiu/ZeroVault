@@ -5,18 +5,22 @@
  */
 import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import type { KdbxCipher, KdbxKdf } from '../../kdbx';
 import { AUTO_LOCK_OPTIONS, CLIPBOARD_CLEAR_OPTIONS } from '../../security';
 import { useTheme, type ThemeMode } from '../../theme';
 import { BrandLogo } from '../components/BrandLogo';
 import {
+  AlertBanner,
   Badge,
   Button,
+  FormField,
   SectionHeader,
   SegmentTabs,
   SurfaceCard,
   SwitchRow,
 } from '../components/Primitives';
 import { ContentFrame, ScreenHeader, useSafeInsets } from '../components/SafeLayout';
+import { StrengthMeter } from '../components/StrengthMeter';
 import { APP_VERSION } from '../version';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
@@ -42,11 +46,42 @@ export function SettingsScreen({
     selectProfile,
     setDefaultProfile,
     removeProfile,
+    getVaultCryptoSettings,
+    updateVaultCryptoSettings,
+    changeVaultMasterPassword,
+    exportVaultBackup,
     lockVault,
     showToast,
   } = useVaultCoordinator();
 
   const [bioBusy, setBioBusy] = useState(false);
+  const [vaultSecurityOpen, setVaultSecurityOpen] = useState(false);
+  const [newMasterPwd, setNewMasterPwd] = useState('');
+  const [confirmMasterPwd, setConfirmMasterPwd] = useState('');
+  const [editCipher, setEditCipher] = useState<KdbxCipher>('aes256-cbc');
+  const [editKdf, setEditKdf] = useState<KdbxKdf>('argon2id');
+  const [editMemMiB, setEditMemMiB] = useState('16');
+  const [editIter, setEditIter] = useState('2');
+  const [editPar, setEditPar] = useState('2');
+  const [editAesRounds, setEditAesRounds] = useState('60000');
+  const [secError, setSecError] = useState<string | null>(null);
+  const [secBusy, setSecBusy] = useState(false);
+
+  const openVaultSecurityPanel = () => {
+    const current = getVaultCryptoSettings();
+    if (current) {
+      setEditCipher(current.cipher);
+      setEditKdf(current.kdf);
+      setEditMemMiB(String(Math.max(1, Math.round((current.kdfMemoryKiB ?? 16384) / 1024))));
+      setEditIter(String(current.kdfIterations ?? 2));
+      setEditPar(String(current.kdfParallelism ?? 2));
+      setEditAesRounds(String(current.aesRounds ?? 60000));
+    }
+    setNewMasterPwd('');
+    setConfirmMasterPwd('');
+    setSecError(null);
+    setVaultSecurityOpen(true);
+  };
 
   const handleToggleBiometric = async (enable: boolean) => {
     setBioBusy(true);
@@ -232,9 +267,33 @@ export function SettingsScreen({
               onAction={() => onOpenSourceSetup('webdav')}
             />
             {vaultMeta ? (
-              <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, marginBottom: 8 }}>
-                KDBX {vaultMeta.format.version} · {vaultMeta.format.cipher.toUpperCase()} · {vaultMeta.format.kdf.toUpperCase()}
-              </Text>
+              <View style={{ marginBottom: 10, gap: 8 }}>
+                <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>
+                  KDBX {vaultMeta.format.version} · {vaultMeta.format.cipher.toUpperCase()} · {vaultMeta.format.kdf.toUpperCase()}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: spacing['2'] }}>
+                  <Button
+                    label="主密码与加密参数"
+                    variant="secondary"
+                    compact
+                    style={{ flex: 1 }}
+                    onPress={openVaultSecurityPanel}
+                  />
+                  <Button
+                    label="导出备份"
+                    variant="ghost"
+                    compact
+                    onPress={async () => {
+                      try {
+                        await exportVaultBackup();
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : String(err);
+                        if (!msg.includes('取消')) showToast(msg, 'danger');
+                      }
+                    }}
+                  />
+                </View>
+              </View>
             ) : null}
 
             {profiles.map((p) => {
@@ -292,6 +351,169 @@ export function SettingsScreen({
           </View>
         </ContentFrame>
       </ScrollView>
+
+      {/* 当前密码库安全参数与主密码修改覆盖层（内嵌 View 受 FLAG_SECURE 保护） */}
+      {vaultSecurityOpen && vaultMeta ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: colors.background,
+          }}
+        >
+          <ScreenHeader
+            title="主密码与加密参数"
+            subtitle={vaultMeta.name}
+            right={<Button label="关闭" variant="ghost" compact onPress={() => setVaultSecurityOpen(false)} />}
+          />
+          <ScrollView
+            contentContainerStyle={{ padding: spacing['4'], gap: spacing['4'] }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <ContentFrame style={{ gap: spacing['4'] }}>
+              {secError ? <AlertBanner title="操作失败" message={secError} tone="danger" /> : null}
+
+              <SurfaceCard>
+                <SectionHeader title="修改主密码" />
+                <FormField
+                  label="新主密码"
+                  value={newMasterPwd}
+                  onChangeText={setNewMasterPwd}
+                  placeholder="••••••••"
+                  secure
+                />
+                {newMasterPwd.length > 0 ? (
+                  <View style={{ marginTop: -10, marginBottom: 16 }}>
+                    <StrengthMeter password={newMasterPwd} />
+                  </View>
+                ) : null}
+                <FormField
+                  label="确认新主密码"
+                  value={confirmMasterPwd}
+                  onChangeText={setConfirmMasterPwd}
+                  placeholder="••••••••"
+                  secure
+                />
+                <Button
+                  label="更新主密码并重加密"
+                  loading={secBusy}
+                  onPress={async () => {
+                    if (newMasterPwd !== confirmMasterPwd) {
+                      setSecError('两次输入的新主密码不一致。');
+                      return;
+                    }
+                    setSecError(null);
+                    setSecBusy(true);
+                    try {
+                      await changeVaultMasterPassword(newMasterPwd);
+                      setNewMasterPwd('');
+                      setConfirmMasterPwd('');
+                    } catch (err) {
+                      setSecError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setSecBusy(false);
+                    }
+                  }}
+                />
+              </SurfaceCard>
+
+              <SurfaceCard>
+                <SectionHeader title="加密算法与 KDF 参数" />
+                {vaultMeta.format.version !== '3.1' ? (
+                  <>
+                    <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: 6 }}>
+                      对称加密算法
+                    </Text>
+                    <SegmentTabs
+                      items={[
+                        { key: 'aes256-cbc' as KdbxCipher, label: 'AES-256' },
+                        { key: 'chacha20' as KdbxCipher, label: 'ChaCha20' },
+                      ]}
+                      active={editCipher === 'chacha20' ? 'chacha20' : 'aes256-cbc'}
+                      onChange={setEditCipher}
+                    />
+                    <View style={{ height: spacing['4'] }} />
+                    <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: 6 }}>
+                      密钥派生函数 (KDF)
+                    </Text>
+                    <SegmentTabs
+                      items={[
+                        { key: 'argon2id' as KdbxKdf, label: 'Argon2id' },
+                        { key: 'argon2d' as KdbxKdf, label: 'Argon2d' },
+                        { key: 'aes-kdf' as KdbxKdf, label: 'AES-KDF' },
+                      ]}
+                      active={editKdf}
+                      onChange={setEditKdf}
+                    />
+                    <View style={{ height: spacing['4'] }} />
+                  </>
+                ) : null}
+
+                {editKdf === 'aes-kdf' || vaultMeta.format.version === '3.1' ? (
+                  <FormField
+                    label="AES-KDF 迭代轮数"
+                    value={editAesRounds}
+                    onChangeText={setEditAesRounds}
+                    keyboardType="numeric"
+                    placeholder="60000"
+                  />
+                ) : (
+                  <>
+                    <FormField
+                      label="Argon2 内存 (MiB，建议 16–64)"
+                      value={editMemMiB}
+                      onChangeText={setEditMemMiB}
+                      keyboardType="numeric"
+                      placeholder="16"
+                    />
+                    <FormField
+                      label="Argon2 迭代次数 (1–100)"
+                      value={editIter}
+                      onChangeText={setEditIter}
+                      keyboardType="numeric"
+                      placeholder="2"
+                    />
+                    <FormField
+                      label="Argon2 并行度 (1–16)"
+                      value={editPar}
+                      onChangeText={setEditPar}
+                      keyboardType="numeric"
+                      placeholder="2"
+                    />
+                  </>
+                )}
+
+                <Button
+                  label="应用并重新加密"
+                  variant="secondary"
+                  loading={secBusy}
+                  onPress={async () => {
+                    setSecError(null);
+                    setSecBusy(true);
+                    try {
+                      await updateVaultCryptoSettings({
+                        cipher: editCipher,
+                        kdf: editKdf,
+                        kdfMemoryKiB: Math.max(1, Number.parseInt(editMemMiB, 10) || 16) * 1024,
+                        kdfIterations: Math.max(1, Number.parseInt(editIter, 10) || 2),
+                        kdfParallelism: Math.max(1, Number.parseInt(editPar, 10) || 2),
+                        aesRounds: Math.max(1000, Number.parseInt(editAesRounds, 10) || 60000),
+                      });
+                    } catch (err) {
+                      setSecError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setSecBusy(false);
+                    }
+                  }}
+                />
+              </SurfaceCard>
+            </ContentFrame>
+          </ScrollView>
+        </View>
+      ) : null}
     </View>
   );
 }

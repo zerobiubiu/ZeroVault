@@ -18,12 +18,15 @@ import {
   type TotpConfig,
   type VaultCreateOptions,
   type VaultCredentials,
+  type VaultCryptoSettings,
+  type VaultCryptoSettingsPatch,
   type VaultEntry,
   type VaultEntryInput,
   type VaultEntrySummary,
   type VaultFormat,
   type VaultGroup,
   type VaultGroupInput,
+  type VaultHistoryDetail,
   type VaultModel,
 } from '../../kdbx';
 import {
@@ -164,10 +167,21 @@ export interface VaultCoordinatorValue {
   getEntryDetail: (entryId: string) => VaultEntry;
   readEntryField: (entryId: string, key: string) => string;
   readEntryTotp: (entryId: string) => TotpConfig | null;
+  readHistoryEntry: (entryId: string, historyIndex: number) => VaultHistoryDetail;
+  restoreHistorySnapshot: (entryId: string, historyIndex: number) => Promise<void>;
   upsertEntry: (input: VaultEntryInput) => Promise<VaultEntrySummary>;
   deleteEntry: (entryId: string, permanent?: boolean) => Promise<void>;
   restoreEntry: (entryId: string, targetGroupId?: string) => Promise<void>;
   upsertGroup: (input: VaultGroupInput) => Promise<VaultGroup>;
+  deleteGroup: (groupId: string, permanent?: boolean) => Promise<void>;
+  emptyRecycleBin: () => Promise<number>;
+  addAttachment: (entryId: string, name: string, data: Uint8Array) => Promise<void>;
+  removeAttachment: (entryId: string, attachmentId: string) => Promise<void>;
+  exportAttachment: (entryId: string, attachmentId: string, fileName: string) => Promise<void>;
+  getVaultCryptoSettings: () => VaultCryptoSettings | null;
+  updateVaultCryptoSettings: (patch: VaultCryptoSettingsPatch) => Promise<void>;
+  changeVaultMasterPassword: (newPassword: string | null) => Promise<void>;
+  exportVaultBackup: () => Promise<void>;
 
   syncActiveVault: (overrideWebDavPassword?: string) => Promise<void>;
   resolveConflict: (resolution: ConflictResolution) => Promise<void>;
@@ -1120,6 +1134,21 @@ export function VaultCoordinatorProvider({
     return vaultRef.current.readTotpConfig(entryId);
   }, []);
 
+  const readHistoryEntry = useCallback((entryId: string, historyIndex: number): VaultHistoryDetail => {
+    if (!vaultRef.current) throw new Error('密码库已锁定。');
+    return vaultRef.current.readHistoryEntry(entryId, historyIndex);
+  }, []);
+
+  const restoreHistorySnapshot = useCallback(
+    async (entryId: string, historyIndex: number) => {
+      await persistVaultMutation((draft) => {
+        draft.restoreHistorySnapshot(entryId, historyIndex);
+      });
+      showToast('已恢复所选历史版本', 'success');
+    },
+    [persistVaultMutation, showToast],
+  );
+
   const upsertEntry = useCallback(
     async (input: VaultEntryInput): Promise<VaultEntrySummary> => {
       let saved!: VaultEntrySummary;
@@ -1163,6 +1192,147 @@ export function VaultCoordinatorProvider({
     },
     [persistVaultMutation, showToast],
   );
+
+  const deleteGroup = useCallback(
+    async (groupId: string, permanent = false) => {
+      await persistVaultMutation((draft) => {
+        draft.deleteGroup(groupId, { permanent });
+      });
+      showToast(permanent ? '分组已永久删除' : '分组已移入回收站', 'info');
+    },
+    [persistVaultMutation, showToast],
+  );
+
+  const emptyRecycleBin = useCallback(async (): Promise<number> => {
+    let count = 0;
+    await persistVaultMutation((draft) => {
+      count = draft.emptyRecycleBin();
+    });
+    showToast(count > 0 ? `已永久清空 ${count} 项回收站内容` : '回收站为空', 'info');
+    return count;
+  }, [persistVaultMutation, showToast]);
+
+  const addAttachment = useCallback(
+    async (entryId: string, name: string, data: Uint8Array) => {
+      await persistVaultMutation((draft) => {
+        draft.addAttachment(entryId, name, data);
+      });
+      showToast(`已添加附件：${name}`, 'success');
+    },
+    [persistVaultMutation, showToast],
+  );
+
+  const removeAttachment = useCallback(
+    async (entryId: string, attachmentId: string) => {
+      await persistVaultMutation((draft) => {
+        draft.removeAttachment(entryId, attachmentId);
+      });
+      showToast('附件已删除并回收加密存储空间', 'info');
+    },
+    [persistVaultMutation, showToast],
+  );
+
+  const exportAttachment = useCallback(
+    async (entryId: string, attachmentId: string, fileName: string) => {
+      if (!vaultRef.current) throw new Error('密码库已锁定。');
+      const nativeStorage = getNativeStorage();
+      if (!nativeStorage) throw new Error('当前环境不支持导出附件。');
+      const bytes = vaultRef.current.readAttachment(entryId, attachmentId);
+      const handle = await runWithAutoLockSuspended(() => nativeStorage.createDocument(fileName));
+      await nativeStorage.writeDocumentBase64(handle.uri, toBase64(bytes));
+      wipeBytes(bytes);
+      showToast(`已导出：${handle.displayName}`, 'success');
+    },
+    [runWithAutoLockSuspended, showToast],
+  );
+
+  const getVaultCryptoSettings = useCallback((): VaultCryptoSettings | null => {
+    if (!vaultRef.current || vaultRef.current.locked) return null;
+    return vaultRef.current.getCryptoSettings();
+  }, []);
+
+  const updateVaultCryptoSettings = useCallback(
+    async (patch: VaultCryptoSettingsPatch) => {
+      setBusyMessage('正在重新加密密码库安全参数…');
+      try {
+        await persistVaultMutation((draft) => {
+          draft.updateCryptoSettings(patch);
+        });
+        showToast('安全参数已更新并重新加密', 'success');
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [persistVaultMutation, showToast],
+  );
+
+  const changeVaultMasterPassword = useCallback(
+    async (newPassword: string | null) => {
+      if (!activeProfile || !sessionSecretRef.current) {
+        throw new Error('密码库已锁定。');
+      }
+      if (newPassword === null && !sessionSecretRef.current.keyFile) {
+        throw new Error('当前密码库未配置密钥文件，无法移除主密码。');
+      }
+      setBusyMessage('正在使用新主凭据重新加密密码库…');
+      try {
+        const nextCreds: VaultCredentials = {
+          password: newPassword,
+          keyFile: sessionSecretRef.current.keyFile,
+        };
+        await persistVaultMutation((draft) => {
+          draft.changeCredentials(nextCreds);
+        });
+        sessionSecretRef.current = {
+          ...sessionSecretRef.current,
+          password: newPassword,
+        };
+        const nextMode: PasswordMode =
+          newPassword === null ? 'no-password' : newPassword === '' ? 'empty-password' : 'password';
+
+        // 修改主密码后吊销旧生物识别封包，要求用户按新凭据重新开启，避免解出过期密码
+        if (activeProfile.biometricEnabled) {
+          await profileStore.disableBiometricUnlock(activeProfile.id).catch(() => {});
+        }
+        const latestProfiles = await profileStore.listProfiles();
+        const latest = latestProfiles.find((p) => p.id === activeProfile.id) ?? activeProfile;
+        const updated = await profileStore.upsertProfile({
+          ...latest,
+          lastPasswordMode: nextMode,
+          biometricEnabled: false,
+          biometricStrongBox: false,
+        });
+        setProfiles(updated);
+        showToast(
+          activeProfile.biometricEnabled
+            ? '主密码已修改（请重新启用生物识别）'
+            : '主密码已修改并重新加密',
+          'success',
+        );
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [activeProfile, persistVaultMutation, profileStore, showToast],
+  );
+
+  const exportVaultBackup = useCallback(async () => {
+    if (!vaultRef.current || !activeProfile) throw new Error('密码库已锁定。');
+    const nativeStorage = getNativeStorage();
+    if (!nativeStorage) throw new Error('当前环境不支持 SAF 导出备份。');
+    setBusyMessage('正在导出加密 .kdbx 备份…');
+    try {
+      const bytes = await vaultRef.current.serialize();
+      const stamp = new Date().toISOString().slice(0, 10);
+      const handle = await runWithAutoLockSuspended(() =>
+        nativeStorage.createDocument(`${activeProfile.name}-backup-${stamp}.kdbx`),
+      );
+      await nativeStorage.writeDocumentBase64(handle.uri, toBase64(bytes));
+      showToast(`已导出备份：${handle.displayName}`, 'success');
+    } finally {
+      setBusyMessage(null);
+    }
+  }, [activeProfile, runWithAutoLockSuspended, showToast]);
 
   const syncActiveVault = useCallback(
     async (overrideWebDavPassword?: string) => {
@@ -1293,6 +1463,36 @@ export function VaultCoordinatorProvider({
               nativeStorage.createDocument(`${activeProfile.name}-recovery-${Date.now()}.kdbx`),
             );
             await nativeStorage.writeDocumentBase64(handle.uri, toBase64(localBytes));
+          },
+          mergeVaults: async (localBytes, remoteBytes) => {
+            if (!sessionSecretRef.current) {
+              throw new Error('缺少当前解锁凭据，无法执行条目级智能合并。');
+            }
+            const { vault: localModel } = await loadVaultWithEmptyPasswordProbe(
+              localBytes,
+              {
+                password: sessionSecretRef.current.password,
+                keyFile: sessionSecretRef.current.keyFile,
+                probeEmptyPasswordWithKeyFile: false,
+              },
+              crypto,
+            );
+            const { vault: remoteModel } = await loadVaultWithEmptyPasswordProbe(
+              remoteBytes,
+              {
+                password: sessionSecretRef.current.password,
+                keyFile: sessionSecretRef.current.keyFile,
+                probeEmptyPasswordWithKeyFile: false,
+              },
+              crypto,
+            );
+            try {
+              localModel.mergeWith(remoteModel);
+              return await localModel.serialize();
+            } finally {
+              localModel.lock();
+              remoteModel.lock();
+            }
           },
         });
 
@@ -1437,10 +1637,21 @@ export function VaultCoordinatorProvider({
     getEntryDetail,
     readEntryField,
     readEntryTotp,
+    readHistoryEntry,
+    restoreHistorySnapshot,
     upsertEntry,
     deleteEntry,
     restoreEntry,
     upsertGroup,
+    deleteGroup,
+    emptyRecycleBin,
+    addAttachment,
+    removeAttachment,
+    exportAttachment,
+    getVaultCryptoSettings,
+    updateVaultCryptoSettings,
+    changeVaultMasterPassword,
+    exportVaultBackup,
     syncActiveVault,
     resolveConflict,
     dismissConflict,

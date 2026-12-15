@@ -242,4 +242,80 @@ describe('KDBX 3.1 / 4.x 核心引擎端到端读写与完整性', () => {
       code: 'INVALID_FILE',
     });
   });
+
+  it('支持 KeePass 字段引用 {REF:...}、历史版本读取恢复、清空回收站、加密参数升级与条目级智能合并', async () => {
+    const base = createVault({ password: 'merge-pass' }, FAST_KDBX4, crypto);
+    const shared = base.upsertEntry({
+      title: '共享账号',
+      username: 'base@example.com',
+      password: 'OldPassword#1',
+      url: 'https://shared.example.com',
+    });
+    const refEntry = base.upsertEntry({
+      title: '子服务',
+      username: '{REF:U@T:共享账号}',
+      password: '{REF:P@T:共享账号}',
+      url: 'https://sub.example.com',
+    });
+    expect(base.readField(refEntry.id, 'UserName')).toBe('base@example.com');
+    expect(base.readField(refEntry.id, 'Password')).toBe('OldPassword#1');
+
+    // 从基准分叉为本地与远端两个副本，模拟双端并发修改
+    const remote = base.fork();
+    base.upsertEntry({
+      id: shared.id,
+      title: '共享账号',
+      username: 'local-edit@example.com',
+      password: 'LocalPassword#2',
+      url: 'https://shared.example.com',
+    });
+    const localOnly = base.upsertEntry({
+      title: '本地新增',
+      username: 'local',
+      password: 'lp1',
+      url: 'https://local.test',
+    });
+
+    const remoteGroup = remote.upsertGroup({ name: '远端分组' });
+    const remoteOnly = remote.upsertEntry({
+      groupId: remoteGroup.id,
+      title: '远端新增',
+      username: 'remote',
+      password: 'rp1',
+      url: 'https://remote.test',
+    });
+    remote.upsertEntry({
+      id: shared.id,
+      title: '共享账号',
+      username: 'remote-edit@example.com',
+      password: 'RemotePassword#2',
+      url: 'https://shared.example.com',
+    });
+
+    const report = base.mergeWith(remote);
+    expect(report.addedGroups).toBe(1);
+    expect(report.addedEntries).toBe(1);
+    expect(report.preservedHistorySnapshots).toBeGreaterThanOrEqual(1);
+    expect(base.getEntry(localOnly.id).title).toBe('本地新增');
+    expect(base.getEntry(remoteOnly.id).title).toBe('远端新增');
+
+    // 历史快照读取与无损恢复
+    const hist0 = base.readHistoryEntry(shared.id, 0);
+    expect(hist0.password).toBe('OldPassword#1');
+    base.restoreHistorySnapshot(shared.id, 0);
+    expect(base.readField(shared.id, 'Password')).toBe('OldPassword#1');
+
+    // 软删除并清空回收站
+    base.deleteEntry(localOnly.id, { permanent: false });
+    expect(base.emptyRecycleBin()).toBe(1);
+    expect(base.listEntries({ includeRecycled: true }).some((e) => e.id === localOnly.id)).toBe(false);
+
+    // 调整加密算法与 KDF 参数并成功往返
+    base.updateCryptoSettings({ cipher: 'chacha20', kdf: 'argon2d', kdfIterations: 1, kdfMemoryKiB: 1024, kdfParallelism: 1 });
+    const exported = await base.serialize();
+    const reopened = await loadVault(exported, { password: 'merge-pass' }, crypto);
+    expect(reopened.format.cipher).toBe('chacha20');
+    expect(reopened.format.kdf).toBe('argon2d');
+    expect(reopened.readField(remoteOnly.id, 'Password')).toBe('rp1');
+  });
 });

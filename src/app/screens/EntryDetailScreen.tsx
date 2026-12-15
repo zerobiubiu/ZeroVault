@@ -49,6 +49,9 @@ export function EntryDetailScreen({
     getEntryDetail,
     readEntryField,
     readEntryTotp,
+    readHistoryEntry,
+    restoreHistorySnapshot,
+    exportAttachment,
     copySensitive,
     deleteEntry,
     restoreEntry,
@@ -57,6 +60,8 @@ export function EntryDetailScreen({
 
   const [passwordRevealed, setPasswordRevealed] = useState(false);
   const [revealedCustomKeys, setRevealedCustomKeys] = useState<Record<string, boolean>>({});
+  const [expandedHistoryIdx, setExpandedHistoryIdx] = useState<number | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
 
   const detail = useMemo(() => {
     void vaultRevision;
@@ -340,15 +345,34 @@ export function EntryDetailScreen({
                   style={{
                     flexDirection: 'row',
                     justifyContent: 'space-between',
+                    alignItems: 'center',
                     paddingVertical: 8,
                     borderBottomWidth: 1,
                     borderBottomColor: colors.border,
+                    gap: 8,
                   }}
                 >
-                  <Text style={{ color: colors.text, fontSize: fontSize.sm }}>{att.name}</Text>
-                  <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>
-                    {(att.size / 1024).toFixed(1)} KB
-                  </Text>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontSize: fontSize.sm }}>
+                      {att.name}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, marginTop: 2 }}>
+                      {(att.size / 1024).toFixed(1)} KB
+                    </Text>
+                  </View>
+                  <Button
+                    label="导出"
+                    variant="ghost"
+                    compact
+                    onPress={async () => {
+                      try {
+                        await exportAttachment(detail.id, att.id, att.name);
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : String(err);
+                        if (!msg.includes('取消')) showToast(msg, 'danger');
+                      }
+                    }}
+                  />
                 </View>
               ))}
             </SurfaceCard>
@@ -357,23 +381,100 @@ export function EntryDetailScreen({
           {detail.history.length > 0 ? (
             <SurfaceCard>
               <SectionHeader title={`历史版本 (${detail.history.length})`} />
-              {detail.history.map((snap) => (
-                <View
-                  key={snap.index}
-                  style={{
-                    paddingVertical: 8,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.border,
-                  }}
-                >
-                  <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm }}>
-                    #{snap.index + 1} · {snap.title || '—'}
-                  </Text>
-                  <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, marginTop: 2 }}>
-                    {snap.modifiedAt ? snap.modifiedAt.slice(0, 19).replace('T', ' ') : '—'}
-                  </Text>
-                </View>
-              ))}
+              {detail.history.map((snap) => {
+                const isExpanded = expandedHistoryIdx === snap.index;
+                const snapDetail = isExpanded
+                  ? (() => {
+                      try {
+                        return readHistoryEntry(detail.id, snap.index);
+                      } catch {
+                        return null;
+                      }
+                    })()
+                  : null;
+                return (
+                  <View
+                    key={snap.index}
+                    style={{
+                      paddingVertical: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.border,
+                    }}
+                  >
+                    <Pressable
+                      onPress={() => setExpandedHistoryIdx(isExpanded ? null : snap.index)}
+                      style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                          #{snap.index + 1} · {snap.title || '—'}
+                        </Text>
+                        <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, marginTop: 2 }}>
+                          {snap.modifiedAt ? snap.modifiedAt.slice(0, 19).replace('T', ' ') : '—'}
+                        </Text>
+                      </View>
+                      <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
+                        {isExpanded ? '收起' : '查看'}
+                      </Text>
+                    </Pressable>
+
+                    {isExpanded && snapDetail ? (
+                      <View style={{ marginTop: 10, gap: 6, backgroundColor: colors.surfaceSunken, borderRadius: 8, padding: 12 }}>
+                        <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs }}>
+                          用户名：{snapDetail.username || '—'}
+                        </Text>
+                        <Text style={{ color: colors.text, fontSize: fontSize.xs, fontFamily: MONO_FONT }}>
+                          密码：{snapDetail.password || '—'}
+                        </Text>
+                        {snapDetail.url ? (
+                          <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: fontSize.xs }}>
+                            网址：{snapDetail.url}
+                          </Text>
+                        ) : null}
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                          {snapDetail.password ? (
+                            <Button
+                              label="复制密码"
+                              variant="ghost"
+                              compact
+                              onPress={() => copySensitive(snapDetail.password, '历史密码')}
+                            />
+                          ) : null}
+                          <Button
+                            label="恢复此版本"
+                            variant="secondary"
+                            compact
+                            loading={historyBusy}
+                            onPress={() => {
+                              Alert.alert(
+                                '恢复历史版本',
+                                `将当前版本归档进历史，并恢复至 #${snap.index + 1}？`,
+                                [
+                                  { text: '取消', style: 'cancel' },
+                                  {
+                                    text: '恢复',
+                                    onPress: async () => {
+                                      setHistoryBusy(true);
+                                      try {
+                                        await restoreHistorySnapshot(detail.id, snap.index);
+                                        setExpandedHistoryIdx(null);
+                                      } catch (err) {
+                                        showToast(err instanceof Error ? err.message : String(err), 'danger');
+                                      } finally {
+                                        setHistoryBusy(false);
+                                      }
+                                    },
+                                  },
+                                ],
+                              );
+                            }}
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
             </SurfaceCard>
           ) : null}
 

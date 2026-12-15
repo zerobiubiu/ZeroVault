@@ -59,4 +59,33 @@ describe('RFC 6238 TOTP 解析与计算', () => {
     expect(legacy).not.toBeNull();
     expect(decodeBase32('JBSWY3DPEHPK3PXP').length).toBe(10);
   });
+
+  it('支持 Steam Guard 5 位字母数字验证码与 TimeOtp-Secret-Base64 / UTF8', () => {
+    const steamUri = 'otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&encoder=steam';
+    const parsed = parseOtpAuthUri(steamUri);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.encoder).toBe('steam');
+    expect(parsed!.digits).toBe(5);
+    const res = computeTotp(parsed!, crypto, 59_000);
+    expect(res.code).toMatch(/^[23456789BCDFGHJKMNPQRTVWXY]{5}$/);
+
+    const b64Cfg = extractTotpFromFields((k) =>
+      ({
+        'TimeOtp-Secret-Base64': 'MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=',
+        'TimeOtp-Period': '30',
+        'TimeOtp-Length': '8',
+      })[k],
+    );
+    expect(b64Cfg).not.toBeNull();
+    expect(computeTotp(b64Cfg!, crypto, 59_000).code).toBe('94287082');
+
+    const utf8Cfg = extractTotpFromFields((k) =>
+      ({
+        'TimeOtp-Secret-UTF8': '12345678901234567890',
+        'TimeOtp-Length': '8',
+      })[k],
+    );
+    expect(utf8Cfg).not.toBeNull();
+    expect(computeTotp(utf8Cfg!, crypto, 59_000).code).toBe('94287082');
+  });
 });

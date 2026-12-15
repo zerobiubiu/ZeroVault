@@ -3,6 +3,7 @@
  * 全部随机抽取基于密码学安全随机源（CSPRNG）与拒绝采样，杜绝模偏差（Modulo Bias）。
  */
 import { createRuntimeCryptoProvider, wipeBytes, type CryptoProvider } from '../kdbx';
+import { PASSPHRASE_WORDLIST } from './wordlist';
 
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const LOWER = 'abcdefghijklmnopqrstuvwxyz';
@@ -10,48 +11,33 @@ const DIGITS = '0123456789';
 const SYMBOLS = '!@#$%^&*()-_=+[]{};:,.?/';
 const AMBIGUOUS = new Set(['0', 'O', 'o', '1', 'l', 'I', '|']);
 
-/** 精挑清晰易拼写、无歧义的 Diceware 风格高熵词表（256 词，每词精确提供 8 bit 熵） */
-const WORDLIST: readonly string[] = [
-  'acorn', 'alder', 'amber', 'anchor', 'anvil', 'apron', 'arbor', 'arrow',
-  'aspen', 'atlas', 'attic', 'audio', 'avocado', 'badge', 'baker', 'bamboo',
-  'banjo', 'barge', 'basil', 'basin', 'beacon', 'beaver', 'belfry', 'berry',
-  'birch', 'bison', 'blade', 'blaze', 'bloom', 'board', 'boulder', 'branch',
-  'brass', 'breeze', 'bridge', 'brisk', 'bronze', 'brook', 'brush', 'bucket',
-  'bugle', 'cabin', 'cable', 'cactus', 'cairn', 'camel', 'canal', 'candle',
-  'cannon', 'canopy', 'canyon', 'canvas', 'capon', 'carbon', 'cargo', 'carpet',
-  'carrot', 'castle', 'cedar', 'cellar', 'chalk', 'chapel', 'charm', 'chisel',
-  'cider', 'cinder', 'cipher', 'citadel', 'citrus', 'clasp', 'cliff', 'clover',
-  'cobalt', 'cobble', 'cocoa', 'comet', 'compass', 'condor', 'copper', 'coral',
-  'cornet', 'cotton', 'cougar', 'cradle', 'crane', 'crater', 'crayon', 'creek',
-  'crest', 'cricket', 'crimson', 'crocus', 'crown', 'crystal', 'curtain', 'cypress',
-  'dagger', 'dahlia', 'daisy', 'dancer', 'delta', 'denim', 'desert', 'diamond',
-  'dinghy', 'dolphin', 'domino', 'dragon', 'drift', 'drizzle', 'drumlin', 'dune',
-  'eagle', 'easel', 'ebony', 'eclipse', 'eddy', 'egret', 'elder', 'elmwood',
-  'ember', 'emerald', 'engine', 'ermine', 'estuary', 'fabric', 'falcon', 'fathom',
-  'feather', 'fennel', 'ferret', 'ferry', 'fiddle', 'field', 'figment', 'finch',
-  'fjord', 'flannel', 'flint', 'flora', 'flute', 'forest', 'forge', 'fossil',
-  'fountain', 'foxglove', 'frost', 'furnace', 'galaxy', 'galley', 'garden', 'garnet',
-  'gazelle', 'geyser', 'ginger', 'glacier', 'glade', 'glider', 'globe', 'goblet',
-  'gopher', 'granite', 'gravel', 'griffin', 'grotto', 'grove', 'guitar', 'harbor',
-  'harvest', 'hazel', 'heather', 'helmet', 'hemlock', 'heron', 'hickory', 'hilltop',
-  'hollow', 'horizon', 'hornet', 'humble', 'ibex', 'icicle', 'iguana', 'indigo',
-  'ingot', 'inlet', 'iris', 'ironwood', 'island', 'ivory', 'jackal', 'jade',
-  'jaguar', 'jasmine', 'jasper', 'jigsaw', 'juniper', 'kayak', 'kelp', 'kennel',
-  'kestrel', 'kettle', 'keystone', 'kiln', 'kinglet', 'kiosk', 'knight', 'lagoon',
-  'lantern', 'larch', 'lariat', 'lark', 'laurel', 'lavender', 'ledger', 'lemon',
-  'leopard', 'lichen', 'linden', 'linnet', 'lizard', 'lobster', 'locket', 'locust',
-  'lodge', 'loom', 'lotus', 'lumber', 'lunar', 'lynx', 'magnet', 'magpie',
-  'mallet', 'mango', 'mantle', 'maple', 'marble', 'margin', 'marina', 'marmot',
-  'marquis', 'marrow', 'martin', 'meadow', 'medley', 'melon', 'mercury', 'merlin',
-];
-
 const COMMON_WEAK_PASSWORDS = new Set([
   '123456', '12345678', '123456789', '1234567890', 'password', 'password123',
   'qwerty', 'qwerty123', 'admin', 'admin123', 'root', 'letmein', 'welcome',
   'iloveyou', 'abc123', '111111', '000000', '888888', '654321', 'passw0rd',
   'p@ssw0rd', 'dragon', 'monkey', 'sunshine', 'princess', 'football', 'baseball',
-  'zaq12wsx', '1q2w3e4r', '1qaz2wsx', 'asdfgh', 'zxcvbnm',
+  'zaq12wsx', '1q2w3e4r', '1qaz2wsx', 'asdfgh', 'zxcvbnm', 'master', 'qwertyuiop',
+  'trustno1', 'superman', 'starwars', 'computer', 'secret', 'changeme', 'default',
 ]);
+
+/** 常见 l33t 字符映射，用于识别变形弱口令（如 P@ssw0rd! / @dm1n123 -> password / admin） */
+function normalizeLeet(input: string): string {
+  const stripped = input
+    .toLowerCase()
+    .replace(/^[!?.#*_-]+|[!?.#*_-]+$/g, '')
+    .replace(/\d+$/, '');
+  return stripped
+    .replace(/@/g, 'a')
+    .replace(/4/g, 'a')
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/!/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/\$/g, 's')
+    .replace(/5/g, 's')
+    .replace(/7/g, 't')
+    .replace(/[^a-z0-9]/g, '');
+}
 
 export interface PasswordGeneratorOptions {
   readonly length: number;
@@ -89,7 +75,7 @@ export const DEFAULT_PASSWORD_OPTIONS: PasswordGeneratorOptions = {
 };
 
 export const DEFAULT_PASSPHRASE_OPTIONS: PassphraseGeneratorOptions = {
-  wordCount: 5,
+  wordCount: 6,
   separator: '-',
   capitalize: true,
   includeNumber: true,
@@ -199,7 +185,7 @@ export function generatePassphrase(
   const rand = new RandomPool(crypto, 64);
   try {
     for (let i = 0; i < count; i++) {
-      let w = WORDLIST[rand.nextInt(WORDLIST.length)];
+      let w = PASSPHRASE_WORDLIST[rand.nextInt(PASSPHRASE_WORDLIST.length)];
       if (options.capitalize) {
         w = w.charAt(0).toUpperCase() + w.slice(1);
       }
@@ -232,6 +218,31 @@ export function generatePin(
   }
 }
 
+/**
+ * 按词表真实信息熵评估 Diceware 易记词组强度（避免用字符集公式虚高估算）。
+ */
+export function evaluatePassphraseStrength(options: PassphraseGeneratorOptions): PasswordStrengthReport {
+  const count = clampSafeInt(options.wordCount, 3, 12, DEFAULT_PASSPHRASE_OPTIONS.wordCount);
+  const perWordBits = Math.log2(PASSPHRASE_WORDLIST.length);
+  const extraNumberBits = options.includeNumber ? Math.log2(90 * count) : 0;
+  const entropyBits = Math.round(count * perWordBits + extraNumberBits);
+  const score = Math.max(0, Math.min(100, Math.round((entropyBits / 96) * 100)));
+  const warnings: string[] = [];
+  if (count < 5) {
+    warnings.push('建议至少选择 5–6 个随机词以达到高强度');
+  }
+  const { level, label } = classifyEntropy(entropyBits);
+  return { score, entropyBits, level, label, warnings };
+}
+
+function classifyEntropy(entropyBits: number): { level: StrengthLevel; label: string } {
+  if (entropyBits < 28) return { level: 'very-weak', label: '极弱' };
+  if (entropyBits < 45) return { level: 'weak', label: '较弱' };
+  if (entropyBits < 65) return { level: 'fair', label: '一般' };
+  if (entropyBits < 85) return { level: 'strong', label: '强' };
+  return { level: 'very-strong', label: '极强' };
+}
+
 export function evaluatePasswordStrength(password: string): PasswordStrengthReport {
   if (!password) {
     return {
@@ -245,13 +256,14 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthRepo
 
   const warnings: string[] = [];
   const lower = password.toLowerCase();
-  if (COMMON_WEAK_PASSWORDS.has(lower)) {
+  const leetNormalized = normalizeLeet(password);
+  if (COMMON_WEAK_PASSWORDS.has(lower) || COMMON_WEAK_PASSWORDS.has(leetNormalized)) {
     return {
       score: 5,
       entropyBits: 8,
       level: 'very-weak',
       label: '极弱',
-      warnings: ['属于高频泄漏弱口令，请立即更换'],
+      warnings: ['属于高频泄漏弱口令或其常见变体，请立即更换'],
     };
   }
 
@@ -276,41 +288,27 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthRepo
     warnings.push('建议长度至少达到 12 位');
   }
 
-  // 重复连续字符或纯递增/递减数字扣分
-  if (/(.)\1{2,}/.test(password)) {
-    warnings.push('包含连续重复字符');
-    entropy -= 12;
+  // 重复连续字符或重复多字符片段扣分
+  if (/(.)\1{2,}/.test(password) || /(.{3,})\1+/.test(password)) {
+    warnings.push('包含连续重复字符或重复片段');
+    entropy -= 14;
   }
   if (/^\d+$/.test(password)) {
     warnings.push('纯数字密码容易被暴力破解');
     entropy = Math.min(entropy, password.length * 3.32);
   }
-  if (/(?:0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf)/i.test(password)) {
+  if (/(?:0123|1234|2345|3456|4567|5678|6789|9876|8765|abcd|qwer|wert|asdf|sdfg|zxcv|1qaz|2wsx)/i.test(password)) {
     warnings.push('包含常见键盘或顺序字符片段');
-    entropy -= 16;
+    entropy -= 18;
+  }
+  if (/(?:19[5-9]\d|20[0-3]\d)/.test(password)) {
+    warnings.push('包含常见年份数字模式');
+    entropy -= 10;
   }
 
   const entropyBits = Math.max(0, Math.round(entropy));
   const score = Math.max(0, Math.min(100, Math.round((entropyBits / 96) * 100)));
-
-  let level: StrengthLevel;
-  let label: string;
-  if (entropyBits < 28) {
-    level = 'very-weak';
-    label = '极弱';
-  } else if (entropyBits < 45) {
-    level = 'weak';
-    label = '较弱';
-  } else if (entropyBits < 65) {
-    level = 'fair';
-    label = '一般';
-  } else if (entropyBits < 85) {
-    level = 'strong';
-    label = '强';
-  } else {
-    level = 'very-strong';
-    label = '极强';
-  }
+  const { level, label } = classifyEntropy(entropyBits);
 
   return { score, entropyBits, level, label, warnings };
 }

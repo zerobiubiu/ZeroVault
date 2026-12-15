@@ -94,13 +94,19 @@ export function ConflictResolveScreen({
             <SectionHeader title="处理方式" />
             <View style={{ gap: spacing['3'] }}>
               <Button
-                label="另存本地副本并采用远端"
-                onPress={() => handleChoose('save-local-recovery-then-use-remote')}
+                label="智能合并双方变更（推荐）"
+                onPress={() => handleChoose('merge-local-and-remote')}
                 loading={busy}
               />
               <Button
-                label="采用远端（放弃本地修改）"
+                label="另存本地副本并采用远端"
                 variant="secondary"
+                onPress={() => handleChoose('save-local-recovery-then-use-remote')}
+                disabled={busy}
+              />
+              <Button
+                label="采用远端（放弃本地修改）"
+                variant="ghost"
                 onPress={() => handleChoose('use-remote-discard-local')}
                 disabled={busy}
               />

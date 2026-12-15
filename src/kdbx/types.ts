@@ -90,6 +90,37 @@ export interface VaultHistorySnapshot {
   readonly modifiedAt: string | null;
 }
 
+export interface VaultHistoryDetail extends VaultHistorySnapshot {
+  readonly password: string;
+  readonly notes: string;
+}
+
+export interface VaultCryptoSettings {
+  readonly version: KdbxVersion;
+  readonly cipher: KdbxCipher;
+  readonly kdf: KdbxKdf;
+  readonly kdfIterations?: number;
+  readonly kdfMemoryKiB?: number;
+  readonly kdfParallelism?: number;
+  readonly aesRounds?: number;
+}
+
+export interface VaultCryptoSettingsPatch {
+  readonly cipher?: KdbxCipher;
+  readonly kdf?: KdbxKdf;
+  readonly kdfIterations?: number;
+  readonly kdfMemoryKiB?: number;
+  readonly kdfParallelism?: number;
+  readonly aesRounds?: number;
+}
+
+export interface VaultMergeReport {
+  readonly addedGroups: number;
+  readonly addedEntries: number;
+  readonly updatedEntries: number;
+  readonly preservedHistorySnapshots: number;
+}
+
 export interface VaultEntry extends VaultEntrySummary {
   readonly notes: string;
   readonly customFields: readonly VaultCustomField[];
@@ -149,6 +180,7 @@ export interface TotpConfig {
   readonly algorithm: 'SHA1' | 'SHA256' | 'SHA512';
   readonly digits: number;
   readonly period: number;
+  readonly encoder?: 'default' | 'steam';
   readonly issuer?: string;
   readonly account?: string;
 }
@@ -211,14 +243,21 @@ export interface VaultModel {
   readField(id: string, key: string): string;
   readTotpConfig(id: string): TotpConfig | null;
   readAttachment(entryId: string, attachmentId: string): Uint8Array;
+  readHistoryEntry(entryId: string, historyIndex: number): VaultHistoryDetail;
+  restoreHistorySnapshot(entryId: string, historyIndex: number): VaultEntrySummary;
   upsertGroup(input: VaultGroupInput): VaultGroup;
   deleteGroup(groupId: string, options?: { permanent?: boolean }): void;
+  emptyRecycleBin(): number;
   upsertEntry(input: VaultEntryInput): VaultEntrySummary;
   deleteEntry(id: string, options?: { permanent?: boolean }): void;
   restoreEntry(id: string, targetGroupId?: string): VaultEntrySummary;
   addAttachment(entryId: string, name: string, data: Uint8Array): VaultAttachmentMeta;
   removeAttachment(entryId: string, attachmentId: string): void;
   updateMetadata(patch: { name?: string; description?: string }): void;
+  getCryptoSettings(): VaultCryptoSettings;
+  updateCryptoSettings(patch: VaultCryptoSettingsPatch): void;
+  /** 条目级智能合并另一个同源/同格式 KDBX 会话（按 UUID 与修改时间对齐，旧版入历史） */
+  mergeWith(other: VaultModel): VaultMergeReport;
   /** 更新主凭据（如修改主密码或更换密钥文件），随下次 serialize 生效 */
   changeCredentials(credentials: VaultCredentials): void;
   /** 导出完整 KDBX 加密二进制字节 */

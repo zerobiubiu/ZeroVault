@@ -294,9 +294,34 @@ export async function resolveWebDavConflict(params: {
   credentials?: WebDavCredentials;
   allowInsecureHttp?: boolean;
   exportRecoveryCopy?: (localBytes: Uint8Array) => Promise<void>;
+  mergeVaults?: (localBytes: Uint8Array, remoteBytes: Uint8Array) => Promise<Uint8Array>;
   crypto?: CryptoProvider;
 }): Promise<{ activeBytes: Uint8Array; syncMeta: VaultSyncMeta }> {
   const now = new Date().toISOString();
+
+  if (params.resolution === 'merge-local-and-remote') {
+    if (!params.mergeVaults) {
+      throw new StorageError('invalid-state', '未提供条目级智能合并处理器。');
+    }
+    const mergedBytes = await params.mergeVaults(params.localBytes, params.remoteBytes);
+    const reqOpts = {
+      credentials: params.credentials,
+      allowInsecureHttp: params.allowInsecureHttp,
+    };
+    const expected = isStrongEtag(params.remoteEtag) ? params.remoteEtag : null;
+    const putRes = await params.client.putFile(params.url, mergedBytes, expected, reqOpts);
+    const nextEtag = putRes.etag ?? (await params.client.headEtag(params.url, reqOpts));
+    return {
+      activeBytes: mergedBytes,
+      syncMeta: {
+        baseHash: putRes.hash,
+        baseEtag: nextEtag,
+        localHash: putRes.hash,
+        lastSyncedAt: now,
+        state: 'clean',
+      },
+    };
+  }
 
   if (params.resolution === 'keep-local-overwrite-remote') {
     const pushed = await pushWebDavVault({

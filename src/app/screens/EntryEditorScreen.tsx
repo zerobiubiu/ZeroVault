@@ -4,7 +4,8 @@
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { encodeBase32, type TotpConfig } from '../../kdbx';
+import { encodeBase32, fromBase64, type TotpConfig } from '../../kdbx';
+import { getNativeStorage } from '../../native';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword } from '../../security';
 import { useTheme } from '../../theme';
 import {
@@ -65,16 +66,29 @@ export function EntryEditorScreen({
 }): React.JSX.Element {
   const { colors, spacing, radius, fontSize, fontWeight } = useTheme();
   const insets = useSafeInsets();
-  const { groups, crypto, getEntryDetail, readEntryField, readEntryTotp, upsertEntry } = useVaultCoordinator();
+  const {
+    vaultRevision,
+    groups,
+    crypto,
+    getEntryDetail,
+    readEntryField,
+    readEntryTotp,
+    upsertEntry,
+    addAttachment,
+    removeAttachment,
+    runWithAutoLockSuspended,
+    showToast,
+  } = useVaultCoordinator();
 
   const existing = useMemo(() => {
+    void vaultRevision;
     if (!entryId) return null;
     try {
       return getEntryDetail(entryId);
     } catch {
       return null;
     }
-  }, [entryId, getEntryDetail]);
+  }, [entryId, getEntryDetail, vaultRevision]);
 
   const selectableGroups = useMemo(() => groups.filter((g) => !g.isRecycleBin), [groups]);
 
@@ -378,6 +392,66 @@ export function EntryEditorScreen({
               </View>
             ))}
           </SurfaceCard>
+
+          {existing ? (
+            <SurfaceCard>
+              <SectionHeader
+                title={`附件 (${existing.attachments.length})`}
+                actionLabel="+ 添加附件"
+                onAction={async () => {
+                  const native = getNativeStorage();
+                  if (!native) {
+                    setErrorText('当前环境无法选择本地附件文件。');
+                    return;
+                  }
+                  try {
+                    const doc = await runWithAutoLockSuspended(() => native.pickDocument());
+                    const b64 = await native.readDocumentBase64(doc.uri);
+                    const bytes = fromBase64(b64);
+                    await addAttachment(existing.id, doc.displayName || 'attachment.bin', bytes);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    if (!msg.includes('取消')) showToast(msg, 'danger');
+                  }
+                }}
+              />
+              {existing.attachments.map((att) => (
+                <View
+                  key={att.id}
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    paddingVertical: 8,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border,
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={{ color: colors.text, fontSize: fontSize.sm }}>
+                      {att.name}
+                    </Text>
+                    <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>
+                      {(att.size / 1024).toFixed(1)} KB
+                    </Text>
+                  </View>
+                  <Button
+                    label="删除"
+                    variant="danger-ghost"
+                    compact
+                    onPress={async () => {
+                      try {
+                        await removeAttachment(existing.id, att.id);
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : String(err), 'danger');
+                      }
+                    }}
+                  />
+                </View>
+              ))}
+            </SurfaceCard>
+          ) : null}
         </ContentFrame>
       </ScrollView>
     </KeyboardAvoidingView>

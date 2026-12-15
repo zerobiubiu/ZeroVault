@@ -2,10 +2,11 @@
  * RFC 6238 / RFC 4226 TOTP 解析与实时验证码计算。
  * 兼容标准 otpauth:// URI、KeePass 2.x TimeOtp-* 字段及 KeePass2Android/KeeTrayTOTP 旧字段。
  */
-import { fromHex } from './binary';
+import { encodeUtf8, fromBase64, fromHex } from './binary';
 import type { CryptoProvider, TotpCodeResult, TotpConfig } from './types';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const STEAM_ALPHABET = '23456789BCDFGHJKMNPQRTVWXY';
 
 export function decodeBase32(input: string): Uint8Array {
   const clean = input.toUpperCase().replace(/[\s=-]+/g, '');
@@ -83,15 +84,18 @@ export function parseOtpAuthUri(uri: string): TotpConfig | null {
 
     const digitsNum = Number.parseInt(params.get('digits') ?? '6', 10);
     const periodNum = Number.parseInt(params.get('period') ?? '30', 10);
+    const encoderRaw = (params.get('encoder') ?? '').trim().toLowerCase();
+    const isSteam = encoderRaw === 'steam';
     const label = decodeURIComponent(rawLabel.replace(/^\/+/, ''));
     const [labelIssuer, labelAccount] = label.includes(':') ? label.split(':', 2) : [undefined, label || undefined];
     const issuer = params.get('issuer') || labelIssuer || undefined;
 
     return {
       secret,
-      algorithm: normalizeAlgorithm(params.get('algorithm')),
-      digits: digitsNum === 7 || digitsNum === 8 ? digitsNum : 6,
+      algorithm: isSteam ? 'SHA1' : normalizeAlgorithm(params.get('algorithm')),
+      digits: isSteam ? 5 : digitsNum === 7 || digitsNum === 8 ? digitsNum : 6,
       period: Number.isFinite(periodNum) && periodNum >= 10 && periodNum <= 300 ? periodNum : 30,
+      encoder: isSteam ? 'steam' : 'default',
       issuer,
       account: labelAccount,
     };
@@ -120,20 +124,31 @@ export function extractTotpFromFields(getField: (key: string) => string | undefi
     }
   }
 
-  // 2. KeePass 2.x 原生 TimeOtp-* 字段
+  // 2. KeePass 2.x 原生 TimeOtp-* 字段（完整支持 Base32 / Hex / Base64 / UTF-8）
   const secretBase32 = getField('TimeOtp-Secret-Base32');
   const secretHex = getField('TimeOtp-Secret-Hex');
-  if (secretBase32 || secretHex) {
+  const secretBase64 = getField('TimeOtp-Secret-Base64');
+  const secretUtf8 = getField('TimeOtp-Secret-UTF8');
+  if (secretBase32 || secretHex || secretBase64 || secretUtf8) {
     try {
-      const secret = secretBase32 ? decodeBase32(secretBase32) : fromHex(secretHex!);
+      const secret = secretBase32
+        ? decodeBase32(secretBase32)
+        : secretHex
+          ? fromHex(secretHex)
+          : secretBase64
+            ? fromBase64(secretBase64)
+            : encodeUtf8(secretUtf8!);
       if (secret.length > 0) {
-        const digits = Number.parseInt(getField('TimeOtp-Length') ?? '6', 10);
+        const lenRaw = (getField('TimeOtp-Length') ?? '6').trim();
+        const isSteam = lenRaw.toUpperCase() === 'S';
+        const digits = Number.parseInt(lenRaw, 10);
         const period = Number.parseInt(getField('TimeOtp-Period') ?? '30', 10);
         return {
           secret,
-          algorithm: normalizeAlgorithm(getField('TimeOtp-Algorithm')),
-          digits: digits === 7 || digits === 8 ? digits : 6,
+          algorithm: isSteam ? 'SHA1' : normalizeAlgorithm(getField('TimeOtp-Algorithm')),
+          digits: isSteam ? 5 : digits === 7 || digits === 8 ? digits : 6,
           period: Number.isFinite(period) && period >= 10 && period <= 300 ? period : 30,
+          encoder: isSteam ? 'steam' : 'default',
         };
       }
     } catch {
@@ -141,7 +156,7 @@ export function extractTotpFromFields(getField: (key: string) => string | undefi
     }
   }
 
-  // 3. KeePass2Android / KeeTrayTOTP 旧字段（TOTP Seed + TOTP Settings）
+  // 3. KeePass2Android / KeeTrayTOTP 旧字段（TOTP Seed + TOTP Settings，含 Steam 'S' 标记）
   const legacySeed = getField('TOTP Seed');
   if (legacySeed) {
     try {
@@ -149,12 +164,15 @@ export function extractTotpFromFields(getField: (key: string) => string | undefi
       if (secret.length > 0) {
         const settings = (getField('TOTP Settings') ?? '30;6').split(';');
         const period = Number.parseInt(settings[0] ?? '30', 10);
-        const digits = Number.parseInt(settings[1] ?? '6', 10);
+        const digitsRaw = (settings[1] ?? '6').trim();
+        const isSteam = digitsRaw.toUpperCase() === 'S';
+        const digits = Number.parseInt(digitsRaw, 10);
         return {
           secret,
           algorithm: 'SHA1',
-          digits: digits === 7 || digits === 8 ? digits : 6,
+          digits: isSteam ? 5 : digits === 7 || digits === 8 ? digits : 6,
           period: Number.isFinite(period) && period >= 10 && period <= 300 ? period : 30,
+          encoder: isSteam ? 'steam' : 'default',
         };
       }
     } catch {
@@ -192,8 +210,19 @@ export function computeTotp(
     ((digest[offset + 2] & 0xff) << 8) |
     (digest[offset + 3] & 0xff);
 
-  const mod = 10 ** config.digits;
-  const code = String(binary % mod).padStart(config.digits, '0');
+  let code: string;
+  if (config.encoder === 'steam') {
+    let val = binary >>> 0;
+    let out = '';
+    for (let i = 0; i < 5; i++) {
+      out += STEAM_ALPHABET[val % STEAM_ALPHABET.length];
+      val = Math.floor(val / STEAM_ALPHABET.length);
+    }
+    code = out;
+  } else {
+    const mod = 10 ** config.digits;
+    code = String(binary % mod).padStart(config.digits, '0');
+  }
   const remainingSeconds = config.period - (epochSeconds % config.period);
 
   return {

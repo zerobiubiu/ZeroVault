@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   DEFAULT_PASSPHRASE_OPTIONS,
   DEFAULT_PASSWORD_OPTIONS,
+  evaluatePassphraseStrength,
   generatePassphrase,
   generatePassword,
   generatePin,
@@ -99,20 +100,26 @@ export function GeneratorScreen(): React.JSX.Element {
   const [phraseOpts, setPhraseOpts] = useState(DEFAULT_PASSPHRASE_OPTIONS);
   const [pinLen, setPinLen] = useState(6);
   const [generated, setGenerated] = useState('');
+  const [history, setHistory] = useState<string[]>([]);
 
   const regenerate = useCallback(() => {
+    let next: string;
     if (mode === 'password') {
-      setGenerated(generatePassword(pwdOpts, crypto));
+      next = generatePassword(pwdOpts, crypto);
     } else if (mode === 'passphrase') {
-      setGenerated(generatePassphrase(phraseOpts, crypto));
+      next = generatePassphrase(phraseOpts, crypto);
     } else {
-      setGenerated(generatePin(pinLen, crypto));
+      next = generatePin(pinLen, crypto);
     }
+    setGenerated(next);
+    setHistory((prev) => [next, ...prev.filter((item) => item !== next)].slice(0, 8));
   }, [crypto, mode, phraseOpts, pinLen, pwdOpts]);
 
   useEffect(() => {
     regenerate();
   }, [regenerate]);
+
+  const passphraseReport = mode === 'passphrase' ? evaluatePassphraseStrength(phraseOpts) : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -162,7 +169,7 @@ export function GeneratorScreen(): React.JSX.Element {
             </View>
 
             <View style={{ marginTop: spacing['3'] }}>
-              <StrengthMeter password={generated} />
+              <StrengthMeter password={generated} overrideReport={passphraseReport} />
             </View>
 
             <View style={{ flexDirection: 'row', gap: spacing['3'], marginTop: spacing['4'] }}>
@@ -257,6 +264,43 @@ export function GeneratorScreen(): React.JSX.Element {
               <StepperRow label="位数" value={pinLen} min={4} max={16} onChange={setPinLen} />
             ) : null}
           </SurfaceCard>
+
+          {history.length > 1 ? (
+            <SurfaceCard>
+              <SectionHeader
+                title={`本次生成历史 (${history.length - 1})`}
+                actionLabel="清空"
+                onAction={() => setHistory(generated ? [generated] : [])}
+              />
+              {history.slice(1).map((item, idx) => (
+                <View
+                  key={`${idx}_${item.slice(0, 8)}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 8,
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderTopColor: colors.border,
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      color: colors.textSecondary,
+                      fontFamily: MONO_FONT,
+                      fontSize: fontSize.xs,
+                    }}
+                  >
+                    {item}
+                  </Text>
+                  <Button label="复制" variant="ghost" compact onPress={() => copySensitive(item, '历史密码')} />
+                </View>
+              ))}
+            </SurfaceCard>
+          ) : null}
         </ContentFrame>
       </ScrollView>
     </View>
