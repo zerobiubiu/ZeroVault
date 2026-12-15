@@ -34,12 +34,15 @@ import {
 } from '../../native';
 import {
   clearNativeAutofillSession,
+  configureNativeAutofillAutoLock,
   copySecretSafely,
   DEFAULT_SECURITY_PREFERENCES,
+  getMonotonicNowMs,
   pushUnlockedVaultToAutofill,
   shouldAutoLock,
   type SecurityPreferences,
 } from '../../security';
+import type { ThemeMode } from '../../theme';
 import {
   hashBytes,
   pullWebDavVault,
@@ -50,6 +53,7 @@ import {
   type ConflictResolution,
   type KeyFileSourceConfig,
   type PasswordMode,
+  type PersistedAppPreferences,
   type VaultProfile,
   type VaultSyncMeta,
   type WebDavCredentials,
@@ -69,6 +73,7 @@ export interface UnlockedVaultMeta {
   readonly description: string;
   readonly format: VaultFormat;
   readonly dirty: boolean;
+  readonly recycleBinEnabled: boolean;
 }
 
 export interface ToastMessage {
@@ -117,6 +122,7 @@ export interface VaultCoordinatorValue {
   /** 递增序号：驱动 UnlockScreen 在冷启动或超时锁库回前台时自动唤起默认库解锁 */
   readonly autoUnlockNonce: number;
   readonly isUnlocked: boolean;
+  readonly vaultRevision: number;
   readonly vaultMeta: UnlockedVaultMeta | null;
   readonly groups: readonly VaultGroup[];
   readonly entries: readonly VaultEntrySummary[];
@@ -125,6 +131,7 @@ export interface VaultCoordinatorValue {
   readonly pendingAutofillSave: PendingAutofillSave | null;
   readonly conflict: ActiveConflict | null;
   readonly securityPrefs: SecurityPreferences;
+  readonly themeMode: ThemeMode;
   readonly toast: ToastMessage | null;
   readonly crypto: CryptoProvider;
 
@@ -135,6 +142,8 @@ export interface VaultCoordinatorValue {
     safUri: string;
     fileName: string;
     keyFileSource: KeyFileSourceConfig;
+    remoteKeyWebdavPassword?: string;
+    cacheRemoteKeySecrets?: boolean;
   }) => Promise<VaultProfile>;
   createNewLocalVault: (input: CreateLocalVaultInput) => Promise<VaultProfile>;
   addWebDavVault: (input: AddWebDavVaultInput) => Promise<VaultProfile>;
@@ -166,6 +175,8 @@ export interface VaultCoordinatorValue {
 
   copySensitive: (value: string, label: string) => Promise<void>;
   updateSecurityPrefs: (patch: Partial<SecurityPreferences>) => Promise<void>;
+  setThemeMode: (mode: ThemeMode) => void;
+  runWithAutoLockSuspended: <T>(action: () => Promise<T>) => Promise<T>;
   openAutofillSettings: () => Promise<void>;
   refreshPlatformStatus: () => Promise<void>;
   dismissPendingAutofillSave: () => void;
@@ -200,6 +211,19 @@ export function VaultCoordinatorProvider({
     remoteKeyWebdavPassword?: string;
   } | null>(null);
   const backgroundedAtRef = useRef<number | null>(null);
+  const autoLockSuspendedCountRef = useRef(0);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastSeqRef = useRef(1);
+  const biometricCapRef = useRef<BiometricCapability>({
+    available: false,
+    hardwarePresent: false,
+    enrolled: false,
+    strongBoxSupported: false,
+    statusCode: -1,
+  });
+  const autofillEnabledRef = useRef(false);
+  const securityPrefsRef = useRef<SecurityPreferences>(DEFAULT_SECURITY_PREFERENCES);
+  const themeModeRef = useRef<ThemeMode>('system');
 
   const [ready, setReady] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -207,28 +231,50 @@ export function VaultCoordinatorProvider({
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [autoUnlockNonce, setAutoUnlockNonce] = useState(0);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [vaultRevision, setVaultRevision] = useState(0);
   const [vaultMeta, setVaultMeta] = useState<UnlockedVaultMeta | null>(null);
   const [groups, setGroups] = useState<VaultGroup[]>([]);
   const [entries, setEntries] = useState<VaultEntrySummary[]>([]);
   const [conflict, setConflict] = useState<ActiveConflict | null>(null);
   const [securityPrefs, setSecurityPrefs] = useState<SecurityPreferences>(DEFAULT_SECURITY_PREFERENCES);
-  const [biometricCapability, setBiometricCapability] = useState<BiometricCapability>({
-    available: false,
-    hardwarePresent: false,
-    enrolled: false,
-    strongBoxSupported: false,
-    statusCode: -1,
-  });
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
+  const [biometricCapability, setBiometricCapability] = useState<BiometricCapability>(biometricCapRef.current);
   const [autofillEnabled, setAutofillEnabled] = useState(false);
   const [pendingAutofillSave, setPendingAutofillSave] = useState<PendingAutofillSave | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
-    const id = Date.now();
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const id = toastSeqRef.current++;
     setToast({ id, text, tone });
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const runWithAutoLockSuspended = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+    autoLockSuspendedCountRef.current += 1;
+    try {
+      return await action();
+    } finally {
+      // 给系统 Activity 返回前台的短暂缓冲，避免 SAF/生物识别弹窗关闭瞬间触发立即锁库
+      setTimeout(() => {
+        autoLockSuspendedCountRef.current = Math.max(0, autoLockSuspendedCountRef.current - 1);
+      }, 600);
+    }
   }, []);
 
   const defaultProfile = useMemo(
@@ -241,22 +287,23 @@ export function VaultCoordinatorProvider({
     [profiles, activeProfileId, defaultProfile],
   );
 
-  const refreshVaultProjection = useCallback(
-    (profileId: string, model: VaultModel) => {
-      setVaultMeta({
-        name: model.name,
-        description: model.description,
-        format: model.format,
-        dirty: model.dirty,
-      });
-      setGroups([...model.listGroups()]);
-      setEntries([...model.listEntries({ includeRecycled: true })]);
-      if (securityPrefs.autofillSyncEnabled) {
-        pushUnlockedVaultToAutofill(profileId, model).catch(() => {});
-      }
-    },
-    [securityPrefs.autofillSyncEnabled],
-  );
+  const refreshVaultProjection = useCallback((profileId: string, model: VaultModel) => {
+    setVaultMeta({
+      name: model.name,
+      description: model.description,
+      format: model.format,
+      dirty: model.dirty,
+      recycleBinEnabled: model.recycleBinEnabled,
+    });
+    setGroups([...model.listGroups()]);
+    setEntries([...model.listEntries({ includeRecycled: true })]);
+    setVaultRevision((r) => r + 1);
+    if (autofillEnabledRef.current && securityPrefsRef.current.autofillSyncEnabled) {
+      pushUnlockedVaultToAutofill(profileId, model).catch(() => {});
+    } else {
+      clearNativeAutofillSession().catch(() => {});
+    }
+  }, []);
 
   const lockVault = useCallback(
     (silent = false) => {
@@ -271,6 +318,7 @@ export function VaultCoordinatorProvider({
       setGroups([]);
       setEntries([]);
       setConflict(null);
+      setVaultRevision((r) => r + 1);
       clearNativeAutofillSession().catch(() => {});
       if (!silent) {
         showToast('已锁定', 'info');
@@ -280,24 +328,73 @@ export function VaultCoordinatorProvider({
   );
 
   const refreshPlatformStatus = useCallback(async () => {
-    const bio = await queryBiometricCapability().catch(() => biometricCapability);
+    const bio = await queryBiometricCapability().catch(() => biometricCapRef.current);
+    biometricCapRef.current = bio;
     setBiometricCapability(bio);
     const nativeStorage = getNativeStorage();
     if (nativeStorage) {
       const enabled = await nativeStorage.isAutofillServiceEnabled().catch(() => false);
+      const changed = enabled !== autofillEnabledRef.current;
+      autofillEnabledRef.current = enabled;
       setAutofillEnabled(enabled);
+      if (changed && vaultRef.current && activeProfileId) {
+        if (enabled && securityPrefsRef.current.autofillSyncEnabled) {
+          pushUnlockedVaultToAutofill(activeProfileId, vaultRef.current).catch(() => {});
+        } else if (!enabled) {
+          clearNativeAutofillSession().catch(() => {});
+        }
+      }
       const pending = await nativeStorage.consumePendingAutofillSave().catch(() => null);
       if (pending) setPendingAutofillSave(pending);
     }
-  }, [biometricCapability]);
+  }, [activeProfileId]);
 
-  // 初始化加载多库配置与硬件能力，默认选中默认密码库并触发启动自动唤起解锁
+  // 初始化加载持久化偏好、多库配置与硬件能力，默认选中默认密码库并触发启动自动唤起解锁
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const list = await profileStore.listProfiles();
+        const [savedPrefs, list] = await Promise.all([
+          profileStore.loadAppPreferences().catch((): PersistedAppPreferences => ({})),
+          profileStore.listProfiles(),
+        ]);
         if (!mounted) return;
+
+        const hydratedSecurity: SecurityPreferences = {
+          autoLockTimeoutMs:
+            savedPrefs.autoLockTimeoutMs !== undefined
+              ? savedPrefs.autoLockTimeoutMs
+              : DEFAULT_SECURITY_PREFERENCES.autoLockTimeoutMs,
+          clipboardClearMs:
+            typeof savedPrefs.clipboardClearMs === 'number'
+              ? savedPrefs.clipboardClearMs
+              : DEFAULT_SECURITY_PREFERENCES.clipboardClearMs,
+          secureScreenEnabled:
+            typeof savedPrefs.secureScreenEnabled === 'boolean'
+              ? savedPrefs.secureScreenEnabled
+              : DEFAULT_SECURITY_PREFERENCES.secureScreenEnabled,
+          autofillSyncEnabled:
+            typeof savedPrefs.autofillSyncEnabled === 'boolean'
+              ? savedPrefs.autofillSyncEnabled
+              : DEFAULT_SECURITY_PREFERENCES.autofillSyncEnabled,
+        };
+        securityPrefsRef.current = hydratedSecurity;
+        setSecurityPrefs(hydratedSecurity);
+
+        const hydratedTheme: ThemeMode =
+          savedPrefs.themeMode === 'light' || savedPrefs.themeMode === 'dark' || savedPrefs.themeMode === 'system'
+            ? savedPrefs.themeMode
+            : 'system';
+        themeModeRef.current = hydratedTheme;
+        setThemeModeState(hydratedTheme);
+
+        // 冷启动同步原生安全策略（FLAG_SECURE 与 Autofill 后台超时）
+        const nativeStorage = getNativeStorage();
+        if (nativeStorage) {
+          nativeStorage.setSecureScreen(hydratedSecurity.secureScreenEnabled).catch(() => {});
+        }
+        configureNativeAutofillAutoLock(hydratedSecurity.autoLockTimeoutMs).catch(() => {});
+
         setProfiles(list);
         const def = list.find((p) => p.isDefault) ?? list[0] ?? null;
         if (def) {
@@ -317,12 +414,15 @@ export function VaultCoordinatorProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 监听 App 前后台切换，执行自动锁定与待保存 Autofill 检查
+  // 监听 App 前后台切换，使用单调时钟执行自动锁定与待保存 Autofill 检查
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'background' || nextState === 'inactive') {
+        if (autoLockSuspendedCountRef.current > 0) {
+          return;
+        }
         if (backgroundedAtRef.current === null) {
-          backgroundedAtRef.current = Date.now();
+          backgroundedAtRef.current = getMonotonicNowMs();
         }
         if (isUnlocked && securityPrefs.autoLockTimeoutMs === 0) {
           lockVault(true);
@@ -330,7 +430,8 @@ export function VaultCoordinatorProvider({
       } else if (nextState === 'active') {
         const timedOut =
           isUnlocked &&
-          shouldAutoLock(backgroundedAtRef.current, Date.now(), securityPrefs.autoLockTimeoutMs);
+          autoLockSuspendedCountRef.current === 0 &&
+          shouldAutoLock(backgroundedAtRef.current, getMonotonicNowMs(), securityPrefs.autoLockTimeoutMs);
         if (timedOut) {
           lockVault(true);
           setAutoUnlockNonce((n) => n + 1);
@@ -378,9 +479,49 @@ export function VaultCoordinatorProvider({
       safUri: string;
       fileName: string;
       keyFileSource: KeyFileSourceConfig;
+      remoteKeyWebdavPassword?: string;
+      cacheRemoteKeySecrets?: boolean;
     }): Promise<VaultProfile> => {
+      const id = generateProfileId(crypto);
+      let hasCachedWebDavPassword = false;
+      let hasCachedRemoteKeyFile = false;
+
+      if (params.keyFileSource.kind === 'webdav') {
+        const keyCreds =
+          params.keyFileSource.username || params.remoteKeyWebdavPassword
+            ? {
+                username: params.keyFileSource.username ?? '',
+                password: params.remoteKeyWebdavPassword ?? '',
+              }
+            : undefined;
+        if (params.cacheRemoteKeySecrets !== false && params.remoteKeyWebdavPassword) {
+          await profileStore
+            .saveSealedWebDavSecrets(id, { remoteKeyPassword: params.remoteKeyWebdavPassword })
+            .then(() => {
+              hasCachedWebDavPassword = true;
+            })
+            .catch(() => {});
+        }
+        if (params.cacheRemoteKeySecrets !== false) {
+          const keyRes = await webdav
+            .getFile(params.keyFileSource.url, null, {
+              credentials: keyCreds,
+              allowInsecureHttp: params.keyFileSource.allowInsecureHttp,
+            })
+            .catch(() => null);
+          if (keyRes && keyRes.kind === 'downloaded') {
+            await profileStore
+              .saveSealedRemoteKeyFile(id, keyRes.data)
+              .then(() => {
+                hasCachedRemoteKeyFile = true;
+              })
+              .catch(() => {});
+          }
+        }
+      }
+
       const profile: VaultProfile = {
-        id: generateProfileId(crypto),
+        id,
         name: params.name.trim() || params.fileName.replace(/\.kdbx$/i, ''),
         sourceKind: 'local-saf',
         localSafUri: params.safUri,
@@ -389,8 +530,8 @@ export function VaultCoordinatorProvider({
         lastPasswordMode: params.keyFileSource.kind === 'none' ? 'password' : 'no-password',
         biometricEnabled: false,
         isDefault: profiles.length === 0,
-        hasCachedWebDavPassword: false,
-        hasCachedRemoteKeyFile: false,
+        hasCachedWebDavPassword,
+        hasCachedRemoteKeyFile,
         syncMeta: { baseHash: null, baseEtag: null, localHash: null, lastSyncedAt: null, state: 'unknown' },
         createdAt: new Date().toISOString(),
         lastOpenedAt: null,
@@ -401,7 +542,7 @@ export function VaultCoordinatorProvider({
       showToast('已添加密码库', 'success');
       return profile;
     },
-    [crypto, profileStore, profiles.length, showToast],
+    [crypto, profileStore, profiles.length, showToast, webdav],
   );
 
   const createNewLocalVault = useCallback(
@@ -771,17 +912,27 @@ export function VaultCoordinatorProvider({
               ? ''
               : input.password;
 
+        let cachedDavPwd = updatedProfile.hasCachedWebDavPassword;
+        let cachedRemoteKey = updatedProfile.hasCachedRemoteKeyFile;
+
         if (input.rememberSecretsInKeystore && (effectiveDavPwd || effectiveKeyDavPwd)) {
-          await profileStore
+          const saved = await profileStore
             .saveSealedWebDavSecrets(profile.id, {
               vaultPassword: effectiveDavPwd,
               remoteKeyPassword: effectiveKeyDavPwd,
             })
-            .catch(() => {});
+            .then(() => true)
+            .catch(() => false);
+          if (saved) cachedDavPwd = true;
+        }
+        if (profile.keyFileSource.kind === 'webdav' && keyFileBytes && (input.rememberSecretsInKeystore ?? true)) {
+          cachedRemoteKey = true;
         }
 
         const finalizedProfile: VaultProfile = {
           ...updatedProfile,
+          hasCachedWebDavPassword: cachedDavPwd,
+          hasCachedRemoteKeyFile: cachedRemoteKey,
           lastPasswordMode: resolvedPasswordMode,
           lastOpenedAt: new Date().toISOString(),
         };
@@ -812,7 +963,9 @@ export function VaultCoordinatorProvider({
     async (profileId: string) => {
       const profile = profiles.find((p) => p.id === profileId);
       if (!profile) throw new Error('未找到密码库配置。');
-      const secret = await profileStore.unsealBiometricUnlock(profile.id, profile.name);
+      const secret = await runWithAutoLockSuspended(() =>
+        profileStore.unsealBiometricUnlock(profile.id, profile.name),
+      );
       const keyBytes = secret.keyFileB64 ? fromBase64(secret.keyFileB64) : undefined;
       try {
         await unlockVault({
@@ -822,26 +975,30 @@ export function VaultCoordinatorProvider({
           overrideKeyFileBytes: keyBytes,
           webdavPassword: secret.webdavPassword,
           remoteKeyWebdavPassword: secret.remoteKeyWebdavPassword,
+          // 已启用生物识别的库由强生物封包承接全部凭据，不再重复写入普通设备密钥
+          rememberSecretsInKeystore: false,
         });
       } finally {
         wipeBytes(keyBytes);
       }
     },
-    [profileStore, profiles, unlockVault],
+    [profileStore, profiles, runWithAutoLockSuspended, unlockVault],
   );
 
   const enableBiometricForActiveVault = useCallback(async () => {
     if (!activeProfile || !sessionSecretRef.current) {
       throw new Error('请先解锁密码库后再启用生物识别。');
     }
-    const { strongBox } = await profileStore.enableBiometricUnlock(activeProfile.id, activeProfile.name, {
-      password: sessionSecretRef.current.password,
-      keyFileB64: sessionSecretRef.current.keyFile
-        ? toBase64(sessionSecretRef.current.keyFile)
-        : undefined,
-      webdavPassword: sessionSecretRef.current.webdavPassword,
-      remoteKeyWebdavPassword: sessionSecretRef.current.remoteKeyWebdavPassword,
-    });
+    const { strongBox } = await runWithAutoLockSuspended(() =>
+      profileStore.enableBiometricUnlock(activeProfile.id, activeProfile.name, {
+        password: sessionSecretRef.current!.password,
+        keyFileB64: sessionSecretRef.current!.keyFile
+          ? toBase64(sessionSecretRef.current!.keyFile)
+          : undefined,
+        webdavPassword: sessionSecretRef.current!.webdavPassword,
+        remoteKeyWebdavPassword: sessionSecretRef.current!.remoteKeyWebdavPassword,
+      }),
+    );
     const updated: VaultProfile = {
       ...activeProfile,
       biometricEnabled: true,
@@ -850,7 +1007,7 @@ export function VaultCoordinatorProvider({
     const next = await profileStore.upsertProfile(updated);
     setProfiles(next);
     showToast(strongBox ? '已启用 StrongBox 生物识别' : '已启用生物识别', 'success');
-  }, [activeProfile, profileStore, showToast]);
+  }, [activeProfile, profileStore, runWithAutoLockSuspended, showToast]);
 
   const disableBiometricForActiveVault = useCallback(async () => {
     if (!activeProfile) return;
@@ -861,7 +1018,7 @@ export function VaultCoordinatorProvider({
     showToast('已关闭生物识别', 'info');
   }, [activeProfile, profileStore, showToast]);
 
-  /** 持久化编辑变更：先写入本地加密工作副本，再按来源尝试回写 SAF 或 WebDAV */
+  /** 持久化编辑变更：先在事务副本加密并完成落盘，成功后再原子替换主会话，杜绝异常锁死 */
   const persistVaultMutation = useCallback(
     async (mutator: (draft: VaultModel) => void) => {
       const currentVault = vaultRef.current;
@@ -869,15 +1026,12 @@ export function VaultCoordinatorProvider({
         throw new Error('密码库已锁定，无法保存更改。');
       }
       const draft = currentVault.fork();
+      let committed = false;
       try {
         mutator(draft);
         const bytes = await draft.serialize();
         await profileStore.writeCachedVaultBytes(activeProfile.id, bytes);
         const localHash = hashBytes(bytes, crypto);
-
-        // 原子切换主会话
-        currentVault.lock();
-        vaultRef.current = draft;
 
         let nextSyncMeta: VaultSyncMeta = {
           ...activeProfile.syncMeta,
@@ -933,10 +1087,18 @@ export function VaultCoordinatorProvider({
 
         const updatedProfile: VaultProfile = { ...activeProfile, syncMeta: nextSyncMeta };
         const nextProfiles = await profileStore.upsertProfile(updatedProfile);
+
+        // 仅在全部落盘步骤成功后再原子切换主会话，确保异常时旧会话保持可用
+        currentVault.lock();
+        vaultRef.current = draft;
+        committed = true;
+
         setProfiles(nextProfiles);
         refreshVaultProjection(activeProfile.id, draft);
       } catch (err) {
-        draft.lock();
+        if (!committed) {
+          draft.lock();
+        }
         throw err;
       }
     },
@@ -1127,18 +1289,15 @@ export function VaultCoordinatorProvider({
             if (!nativeStorage) {
               throw new Error('当前环境不支持 SAF 导出恢复副本。');
             }
-            const handle = await nativeStorage.createDocument(
-              `${activeProfile.name}-recovery-${Date.now()}.kdbx`,
+            const handle = await runWithAutoLockSuspended(() =>
+              nativeStorage.createDocument(`${activeProfile.name}-recovery-${Date.now()}.kdbx`),
             );
             await nativeStorage.writeDocumentBase64(handle.uri, toBase64(localBytes));
           },
         });
 
-        await profileStore.writeCachedVaultBytes(activeProfile.id, resolved.activeBytes);
-        const next = await profileStore.upsertProfile({ ...activeProfile, syncMeta: resolved.syncMeta });
-        setProfiles(next);
-        setConflict(null);
-
+        // 若采用远端版本，先验证远端库能正常加载，防止远端已改主密码时误覆写本地缓存
+        let reloadedVault: VaultModel | null = null;
         if (resolution !== 'keep-local-overwrite-remote' && sessionSecretRef.current) {
           const { vault } = await loadVaultWithEmptyPasswordProbe(
             resolved.activeBytes,
@@ -1149,16 +1308,25 @@ export function VaultCoordinatorProvider({
             },
             crypto,
           );
+          reloadedVault = vault;
+        }
+
+        await profileStore.writeCachedVaultBytes(activeProfile.id, resolved.activeBytes);
+        const next = await profileStore.upsertProfile({ ...activeProfile, syncMeta: resolved.syncMeta });
+        setProfiles(next);
+        setConflict(null);
+
+        if (reloadedVault) {
           vaultRef.current?.lock();
-          vaultRef.current = vault;
-          refreshVaultProjection(activeProfile.id, vault);
+          vaultRef.current = reloadedVault;
+          refreshVaultProjection(activeProfile.id, reloadedVault);
         }
         showToast('同步冲突已解决并对齐版本', 'success');
       } finally {
         setBusyMessage(null);
       }
     },
-    [activeProfile, conflict, crypto, profileStore, refreshVaultProjection, showToast, webdav],
+    [activeProfile, conflict, crypto, profileStore, refreshVaultProjection, runWithAutoLockSuspended, showToast, webdav],
   );
 
   const copySensitive = useCallback(
@@ -1176,19 +1344,50 @@ export function VaultCoordinatorProvider({
 
   const updateSecurityPrefs = useCallback(
     async (patch: Partial<SecurityPreferences>) => {
-      const next = { ...securityPrefs, ...patch };
+      const next: SecurityPreferences = { ...securityPrefsRef.current, ...patch };
+      securityPrefsRef.current = next;
       setSecurityPrefs(next);
+
+      await profileStore
+        .saveAppPreferences({
+          ...next,
+          themeMode: themeModeRef.current,
+        })
+        .catch(() => {});
+
       const nativeStorage = getNativeStorage();
       if (nativeStorage && patch.secureScreenEnabled !== undefined) {
         await nativeStorage.setSecureScreen(patch.secureScreenEnabled).catch(() => {});
       }
+      if (patch.autoLockTimeoutMs !== undefined) {
+        await configureNativeAutofillAutoLock(patch.autoLockTimeoutMs).catch(() => {});
+      }
       if (patch.autofillSyncEnabled === false) {
         await clearNativeAutofillSession().catch(() => {});
-      } else if (patch.autofillSyncEnabled === true && activeProfile && vaultRef.current) {
+      } else if (
+        patch.autofillSyncEnabled === true &&
+        autofillEnabledRef.current &&
+        activeProfile &&
+        vaultRef.current
+      ) {
         await pushUnlockedVaultToAutofill(activeProfile.id, vaultRef.current).catch(() => {});
       }
     },
-    [activeProfile, securityPrefs],
+    [activeProfile, profileStore],
+  );
+
+  const setThemeMode = useCallback(
+    (nextMode: ThemeMode) => {
+      themeModeRef.current = nextMode;
+      setThemeModeState(nextMode);
+      profileStore
+        .saveAppPreferences({
+          ...securityPrefsRef.current,
+          themeMode: nextMode,
+        })
+        .catch(() => {});
+    },
+    [profileStore],
   );
 
   const openAutofillSettings = useCallback(async () => {
@@ -1211,6 +1410,7 @@ export function VaultCoordinatorProvider({
     activeProfile,
     autoUnlockNonce,
     isUnlocked,
+    vaultRevision,
     vaultMeta,
     groups,
     entries,
@@ -1219,6 +1419,7 @@ export function VaultCoordinatorProvider({
     pendingAutofillSave,
     conflict,
     securityPrefs,
+    themeMode,
     toast,
     crypto,
     selectProfile,
@@ -1245,6 +1446,8 @@ export function VaultCoordinatorProvider({
     dismissConflict,
     copySensitive,
     updateSecurityPrefs,
+    setThemeMode,
+    runWithAutoLockSuspended,
     openAutofillSettings,
     refreshPlatformStatus,
     dismissPendingAutofillSave,

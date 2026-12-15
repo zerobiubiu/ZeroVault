@@ -176,13 +176,20 @@ export async function pushWebDavVault(params: {
     allowInsecureHttp: params.allowInsecureHttp,
   };
 
+  const resolvePostPutEtag = async (putEtag: string | null): Promise<string | null> => {
+    if (putEtag) return putEtag;
+    // 部分 WebDAV 服务端（如部分 Nextcloud / Nginx 配置）PUT 成功不回传 ETag，补一次轻量 HEAD 捕获强 ETag
+    return params.client.headEtag(params.url, reqOpts);
+  };
+
   if (params.forceOverwrite) {
     const putRes = await params.client.putFile(params.url, params.localBytes, null, reqOpts);
+    const nextEtag = await resolvePostPutEtag(putRes.etag);
     return {
       kind: 'pushed',
       syncMeta: {
         baseHash: putRes.hash,
-        baseEtag: putRes.etag,
+        baseEtag: nextEtag,
         localHash: putRes.hash,
         lastSyncedAt: now,
         state: 'clean',
@@ -194,11 +201,12 @@ export async function pushWebDavVault(params: {
   if (isStrongEtag(params.syncMeta.baseEtag)) {
     try {
       const putRes = await params.client.putFile(params.url, params.localBytes, params.syncMeta.baseEtag, reqOpts);
+      const nextEtag = await resolvePostPutEtag(putRes.etag);
       return {
         kind: 'pushed',
         syncMeta: {
           baseHash: putRes.hash,
-          baseEtag: putRes.etag,
+          baseEtag: nextEtag,
           localHash: putRes.hash,
           lastSyncedAt: now,
           state: 'clean',
@@ -207,12 +215,19 @@ export async function pushWebDavVault(params: {
     } catch (err) {
       if (err instanceof StorageError && err.code === 'conflict') {
         const latest = await params.client.getFile(params.url, null, reqOpts);
+        if (latest.kind !== 'downloaded') {
+          throw new StorageError(
+            'not-found',
+            '远端文件在冲突检查时已不存在或无法读取，本地修改已保存在离线缓存中，请稍后重试或重新导出。',
+            404,
+          );
+        }
         return {
           kind: 'conflict',
           syncMeta: { ...params.syncMeta, localHash, state: 'conflict' },
-          remoteBytes: latest.kind === 'downloaded' ? latest.data : undefined,
-          remoteHash: latest.kind === 'downloaded' ? latest.hash : undefined,
-          remoteEtag: latest.kind === 'downloaded' ? latest.etag : null,
+          remoteBytes: latest.data,
+          remoteHash: latest.hash,
+          remoteEtag: latest.etag,
         };
       }
       throw err;
@@ -223,11 +238,12 @@ export async function pushWebDavVault(params: {
   const check = await params.client.getFile(params.url, null, reqOpts);
   if (check.kind === 'missing') {
     const putRes = await params.client.putFile(params.url, params.localBytes, 'create-only', reqOpts);
+    const nextEtag = await resolvePostPutEtag(putRes.etag);
     return {
       kind: 'pushed',
       syncMeta: {
         baseHash: putRes.hash,
-        baseEtag: putRes.etag,
+        baseEtag: nextEtag,
         localHash: putRes.hash,
         lastSyncedAt: now,
         state: 'clean',
@@ -247,11 +263,12 @@ export async function pushWebDavVault(params: {
     }
     const expected = isStrongEtag(check.etag) ? check.etag : null;
     const putRes = await params.client.putFile(params.url, params.localBytes, expected, reqOpts);
+    const nextEtag = await resolvePostPutEtag(putRes.etag);
     return {
       kind: 'pushed',
       syncMeta: {
         baseHash: putRes.hash,
-        baseEtag: putRes.etag,
+        baseEtag: nextEtag,
         localHash: putRes.hash,
         lastSyncedAt: now,
         state: 'clean',

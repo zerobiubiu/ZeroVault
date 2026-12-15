@@ -1,6 +1,6 @@
 /**
  * React Native 原生模块桥接封装。
- * 在 Node/Vitest 环境中自动识别无 React Native 宿主，允许测试注入内存模拟实现。
+ * 缓存解析结果避免重复 require；在 Node/Vitest 环境中自动识别无 React Native 宿主。
  */
 import type {
   BiometricCapability,
@@ -17,15 +17,29 @@ interface NativeModulesMap {
   ZeroVaultWebDav?: NativeWebDavBridge;
 }
 
+let cachedModules: NativeModulesMap | null = null;
+let isReactNativeHost = false;
+
 function resolveNativeModules(): NativeModulesMap {
+  if (cachedModules !== null) return cachedModules;
   try {
     // 延迟按需读取，避免在纯 Node Vitest 单元测试中引入 react-native 宿主代码报错
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const rn = require('react-native') as { NativeModules?: NativeModulesMap };
-    return rn.NativeModules ?? {};
+    const rn = require('react-native') as { NativeModules?: NativeModulesMap; Platform?: { OS?: string } };
+    if (rn && rn.Platform && (rn.Platform.OS === 'android' || rn.Platform.OS === 'ios')) {
+      isReactNativeHost = true;
+    }
+    cachedModules = rn.NativeModules ?? {};
+    return cachedModules;
   } catch {
-    return {};
+    cachedModules = {};
+    return cachedModules;
   }
+}
+
+export function isAndroidNativeHost(): boolean {
+  resolveNativeModules();
+  return isReactNativeHost;
 }
 
 export function getNativeCrypto(): NativeCryptoBridge | null {

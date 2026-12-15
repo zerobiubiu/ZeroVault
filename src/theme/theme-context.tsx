@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import {
   darkColors,
@@ -22,9 +22,29 @@ export interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({ children }: { readonly children: React.ReactNode }): React.JSX.Element {
+export function ThemeProvider({
+  children,
+  initialMode = 'system',
+  onModeChange,
+}: {
+  readonly children: React.ReactNode;
+  readonly initialMode?: ThemeMode;
+  readonly onModeChange?: (next: ThemeMode) => void;
+}): React.JSX.Element {
   const systemScheme = useColorScheme();
-  const [mode, setMode] = useState<ThemeMode>('system');
+  const [mode, setModeState] = useState<ThemeMode>(initialMode);
+
+  useEffect(() => {
+    setModeState(initialMode);
+  }, [initialMode]);
+
+  const setMode = useCallback(
+    (next: ThemeMode) => {
+      setModeState(next);
+      onModeChange?.(next);
+    },
+    [onModeChange],
+  );
 
   const value = useMemo<ThemeContextValue>(() => {
     const isDark = mode === 'dark' || (mode === 'system' && systemScheme === 'dark');
@@ -39,7 +59,7 @@ export function ThemeProvider({ children }: { readonly children: React.ReactNode
       borderWidth: primitiveTokens.borderWidth,
       setMode,
     };
-  }, [mode, systemScheme]);
+  }, [mode, setMode, systemScheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

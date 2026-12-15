@@ -367,15 +367,22 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+function ThemedShellBridge(): React.JSX.Element {
+  const { themeMode, setThemeMode } = useVaultCoordinator();
+  return (
+    <ThemeProvider initialMode={themeMode} onModeChange={setThemeMode}>
+      <ZeroVaultShell />
+    </ThemeProvider>
+  );
+}
+
 export function App(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <AppErrorBoundary>
-        <ThemeProvider>
-          <VaultCoordinatorProvider>
-            <ZeroVaultShell />
-          </VaultCoordinatorProvider>
-        </ThemeProvider>
+        <VaultCoordinatorProvider>
+          <ThemedShellBridge />
+        </VaultCoordinatorProvider>
       </AppErrorBoundary>
     </SafeAreaProvider>
   );

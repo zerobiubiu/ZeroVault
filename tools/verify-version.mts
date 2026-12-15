@@ -34,6 +34,19 @@ if (existsSync(changelogPath)) {
   errors.push('缺少 CHANGELOG.md。');
 }
 
+const appVersionPath = resolve(rootDir, 'src/app/version.ts');
+if (existsSync(appVersionPath)) {
+  const appVerText = readFileSync(appVersionPath, 'utf8');
+  const match = appVerText.match(/APP_VERSION\s*=\s*'([^']+)'/);
+  if (!match) {
+    errors.push('src/app/version.ts 未找到 APP_VERSION 声明。');
+  } else if (match[1] !== expected) {
+    errors.push(`src/app/version.ts APP_VERSION='${match[1]}' 与 package.json (${expected}) 不一致。`);
+  }
+} else {
+  errors.push('缺少 src/app/version.ts。');
+}
+
 if (errors.length > 0) {
   console.error('版本一致性门禁失败：');
   for (const err of errors) console.error(`  - ${err}`);

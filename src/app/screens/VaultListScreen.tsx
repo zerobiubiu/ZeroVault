@@ -62,6 +62,35 @@ export function VaultListScreen({
   const activeEntries = useMemo(() => entries.filter((e) => !e.recycled), [entries]);
   const recycledCount = entries.length - activeEntries.length;
 
+  // 预计算每个分组包含自身与全部子孙分组的 ID 集合及总条目数，确保多级子分组与根目录均可准确筛选
+  const groupSubtreeMap = useMemo(() => {
+    const childrenByParent = new Map<string, string[]>();
+    for (const g of groups) {
+      if (g.parentId && !g.isRecycleBin) {
+        const list = childrenByParent.get(g.parentId) ?? [];
+        list.push(g.id);
+        childrenByParent.set(g.parentId, list);
+      }
+    }
+    const map = new Map<string, Set<string>>();
+    const collect = (gid: string): Set<string> => {
+      const existing = map.get(gid);
+      if (existing) return existing;
+      const set = new Set<string>([gid]);
+      for (const childId of childrenByParent.get(gid) ?? []) {
+        for (const subId of collect(childId)) {
+          set.add(subId);
+        }
+      }
+      map.set(gid, set);
+      return set;
+    };
+    for (const g of groups) {
+      if (!g.isRecycleBin) collect(g.id);
+    }
+    return map;
+  }, [groups]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return entries.filter((item) => {
@@ -73,7 +102,8 @@ export function VaultListScreen({
         if (filter === 'expired' && !item.isExpired) return false;
         if (filter.startsWith('group:')) {
           const gid = filter.slice(6);
-          if (item.groupId !== gid) return false;
+          const allowed = groupSubtreeMap.get(gid);
+          if (allowed ? !allowed.has(item.groupId) : item.groupId !== gid) return false;
         }
       }
       if (!q) return true;
@@ -85,7 +115,7 @@ export function VaultListScreen({
         item.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [entries, filter, query]);
+  }, [entries, filter, groupSubtreeMap, query]);
 
   const syncBadge = syncBadgeMeta(activeProfile?.syncMeta.state ?? 'unknown');
 
@@ -286,8 +316,18 @@ export function VaultListScreen({
                 { key: 'totp' as FilterChip, label: '2FA' },
                 { key: 'expired' as FilterChip, label: '已过期' },
                 ...groups
-                  .filter((g) => !g.isRecycleBin && g.parentId !== null)
-                  .map((g) => ({ key: `group:${g.id}` as FilterChip, label: `${g.name} (${g.entryCount})` })),
+                  .filter((g) => !g.isRecycleBin && (g.parentId !== null || g.entryCount > 0))
+                  .map((g) => {
+                    const subtreeIds = groupSubtreeMap.get(g.id);
+                    const total =
+                      g.parentId === null
+                        ? g.entryCount
+                        : activeEntries.filter((e) => subtreeIds?.has(e.groupId)).length;
+                    return {
+                      key: `group:${g.id}` as FilterChip,
+                      label: `${g.parentId === null ? '根目录' : g.name} (${total})`,
+                    };
+                  }),
                 ...(recycledCount > 0 ? [{ key: 'recycle' as FilterChip, label: `回收站 (${recycledCount})` }] : []),
               ].map((chip) => {
                 const selected = filter === chip.key;

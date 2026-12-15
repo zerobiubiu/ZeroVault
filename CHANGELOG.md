@@ -2,6 +2,15 @@
 
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范，版本号以根 `package.json#version` 为单一事实来源。
 
+## [0.1.4] - 未发布（开发中）
+
+### 安全加固与修复
+
+- **Autofill 防钓鱼与后台自动锁库**：移除高危包名末段模糊标题匹配，新增内置 PSL（Public Suffix List）严格 eTLD+1 校验、共享托管域隔离、协议降级拦截（禁止向 `http://` 填 `https://` 凭据）、跨源 iframe 隔离与受信任主流浏览器包名+签名证书白名单；`AutofillSessionStore` 新增基于单调时钟的原生后台 TTL 定时清空并同步清除 `pendingSave`；过滤不可见输入框、响应 `cancellationSignal`、保留密码首尾空格并适配深浅色弹窗文字。
+- **SAF 写盘保护与异步 I/O**：外部 SAF `.kdbx` 写入前自动保留私有目录恢复备份，优先 `openFileDescriptor` 截断并 `fd.sync()` 刷盘；全部 SAF/沙盒文件读写切入 `Dispatchers.IO` 协程、限制 64 MiB 安全上限、强制 `content://` 校验并采用唯一临时文件原子替换；修复 `pendingPromise` 异常泄漏致 `SAF_BUSY` 死锁。
+- **硬件 Keystore、剪贴板与防截屏**：`BiometricKeystoreModule` 改为版本化别名防重绑取消损坏旧密钥，启用 GCM 12B IV 校验、AAD 上下文绑定、后台 IO 线程及设备密钥 `setUnlockedDeviceRequired(true)`；剪贴板改用 `OnPrimaryClipChangedListener` 代次机制彻底解决 Android 10+ 后台清除失效与明文闭包驻留，API 24+ 统一写入敏感标记；全局 `ActivityLifecycleCallbacks` 统一覆盖 `MainActivity` 与 `AutofillAuthActivity` 的 `FLAG_SECURE`；新增 `data_extraction_rules.xml` 与 `network_security_config.xml` 阻断 Android 12+ D2D 备份并修复 Release 局域网 HTTP 冲突。
+- **KDBX、WebDAV 同步与状态稳定性**：将 `ProtectedStreamProcessor` 从 $O(N^2)$ 优化为 $O(N)$ 单次密钥流生成；补齐外层头/VariantDictionary 字段长度校验、永久删除/历史裁剪槽位清零、孤立附件实体回收、XML 注释密钥文件兼容与含 `&` 库名无损保留；修复 `persistVaultMutation` 异常锁死主会话、`resolveConflict` 误覆写缓存、WebDAV `PROPFIND` 跨源 `href` 拦截与 `PUT` 无 ETag 自动 `HEAD` 补采；持久化安全偏好与深浅色主题，修复 TOTP 兼容编辑、自定义字段重命名与分组递归筛选，并将 App 版本展示纳入 `verify:version` 单一事实来源门禁。
+
 ## [0.1.3] - 未发布（开发中）
 
 ### 移除

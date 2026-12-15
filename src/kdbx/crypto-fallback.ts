@@ -74,6 +74,7 @@ export function createFallbackCryptoProvider(): CryptoProvider {
       let current = key.slice();
       try {
         for (let i = 0n; i < rounds; i++) {
+          // @noble/ciphers 2.x 强制单实例单次 encrypt 防重用保护
           const next = ecb(seed, { disablePadding: true }).encrypt(current);
           wipeBytes(current);
           current = next;

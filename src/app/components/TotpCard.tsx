@@ -5,11 +5,10 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { computeTotp, createFallbackCryptoProvider, type TotpConfig } from '../../kdbx';
+import { computeTotp, type TotpConfig } from '../../kdbx';
 import { useTheme } from '../../theme';
+import { useVaultCoordinator } from '../state/VaultCoordinator';
 import { MONO_FONT, SurfaceCard } from './Primitives';
-
-const totpCrypto = createFallbackCryptoProvider();
 
 function formatOtpCode(code: string): string {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -25,6 +24,7 @@ export function TotpCard({
   readonly onCopy: (code: string) => void;
 }): React.JSX.Element {
   const { colors, radius, fontSize, fontWeight } = useTheme();
+  const { crypto } = useVaultCoordinator();
   const [tick, setTick] = useState(() => Date.now());
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export function TotpCard({
     return () => clearInterval(timer);
   }, []);
 
-  const result = computeTotp(config, totpCrypto, tick);
+  const result = computeTotp(config, crypto, tick);
   const ratio = Math.max(0, Math.min(1, result.remainingSeconds / result.period));
   const expiring = result.remainingSeconds <= 5;
   const barColor = expiring ? colors.danger : colors.action;

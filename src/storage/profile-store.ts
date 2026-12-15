@@ -6,11 +6,17 @@ import { decodeUtf8, encodeUtf8, fromBase64, toBase64 } from '../kdbx';
 import {
   getNativeBiometric,
   getNativeStorage,
+  isAndroidNativeHost,
   type NativeBiometricBridge,
   type NativeStorageBridge,
   type SealedPayload,
 } from '../native';
-import { StorageError, type BiometricUnlockSecret, type VaultProfile } from './types';
+import {
+  StorageError,
+  type BiometricUnlockSecret,
+  type PersistedAppPreferences,
+  type VaultProfile,
+} from './types';
 
 export interface ProfileStoreDeps {
   readonly storage: Pick<
@@ -29,6 +35,7 @@ export interface ProfileStoreDeps {
 }
 
 const PROFILES_PATH = 'profiles.json';
+const PREFERENCES_PATH = 'settings.json';
 const vaultCachePath = (vaultId: string) => `vaults/${vaultId}.kdbx`;
 const bioBundlePath = (vaultId: string) => `sealed/${vaultId}.bio.json`;
 const webdavSecretPath = (vaultId: string) => `sealed/${vaultId}.webdav.json`;
@@ -89,8 +96,30 @@ export class VaultProfileStore {
     } else {
       const storage = getNativeStorage();
       const biometric = getNativeBiometric();
-      this.deps = storage && biometric ? { storage, biometric } : createMemoryStoreDeps();
+      if (storage && biometric) {
+        this.deps = { storage, biometric };
+      } else if (isAndroidNativeHost()) {
+        throw new StorageError('invalid-state', 'Android 原生安全存储或硬件 Keystore 模块未正确注册，已拒绝降级为非加密存储。');
+      } else {
+        this.deps = createMemoryStoreDeps();
+      }
     }
+  }
+
+  async loadAppPreferences(): Promise<PersistedAppPreferences> {
+    const b64 = await this.deps.storage.readPrivateFileBase64(PREFERENCES_PATH);
+    if (!b64) return {};
+    try {
+      const parsed = JSON.parse(decodeUtf8(fromBase64(b64))) as PersistedAppPreferences;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async saveAppPreferences(prefs: PersistedAppPreferences): Promise<void> {
+    const jsonBytes = encodeUtf8(JSON.stringify(prefs, null, 2));
+    await this.deps.storage.writePrivateFileBase64(PREFERENCES_PATH, toBase64(jsonBytes));
   }
 
   async listProfiles(): Promise<VaultProfile[]> {
@@ -167,8 +196,9 @@ export class VaultProfileStore {
       throw new StorageError('not-found', '未找到已绑定的生物识别解锁凭据，请使用主密码解锁。');
     }
     const sealed = JSON.parse(decodeUtf8(fromBase64(rawB64))) as SealedPayload;
+    const targetAlias = sealed.keyAlias || `vault_${vaultId}`;
     const plainB64 = await this.deps.biometric.unsealWithBiometric(
-      `vault_${vaultId}`,
+      targetAlias,
       sealed.ivB64,
       sealed.ciphertextB64,
       `解锁「${vaultName}」`,

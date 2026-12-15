@@ -186,4 +186,60 @@ describe('KDBX 3.1 / 4.x 核心引擎端到端读写与完整性', () => {
       code: 'INTEGRITY_FAILURE',
     });
   });
+
+  it('O(N) 批量受保护字段往返、特殊库名保留、孤立附件回收与 XML 注释密钥文件兼容', async () => {
+    const keyXmlWithComment = new TextEncoder().encode(
+      '<?xml version="1.0" encoding="utf-8"?>\n<!-- generated key -->\n<KeyFile><Meta><Version>1.00</Version></Meta><Key><Data>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</Data></Key></KeyFile>',
+    );
+    const v = createVault(
+      { password: 'p&<1>', keyFile: keyXmlWithComment },
+      { name: 'R&D <安全库>', description: 'A & B', ...FAST_KDBX4 },
+      crypto,
+    );
+
+    // 批量写入 60 条条目验证 O(N) ProtectedStream 往返一致性
+    const ids: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const s = v.upsertEntry({
+        title: `服务 #${i}`,
+        username: `user${i}`,
+        password: `Pass#${i}!${'x'.repeat(12)}`,
+        url: `https://svc${i}.example.com`,
+      });
+      ids.push(s.id);
+    }
+
+    // 为前两条条目分别挂附件，删除第一条附件后应回收并正确重排第二条附件索引
+    const att0 = v.addAttachment(ids[0], 'first.txt', new TextEncoder().encode('FIRST-SECRET'));
+    const att1 = v.addAttachment(ids[1], 'second.txt', new TextEncoder().encode('SECOND-SECRET'));
+    v.removeAttachment(ids[0], att0.id);
+
+    const bytes = await v.serialize();
+    const loaded = await loadVault(bytes, { password: 'p&<1>', keyFile: keyXmlWithComment }, crypto);
+    expect(loaded.name).toBe('R&D <安全库>');
+    expect(loaded.description).toBe('A & B');
+    expect(loaded.readField(ids[0], 'Password')).toBe(`Pass#0!${'x'.repeat(12)}`);
+    expect(loaded.readField(ids[59], 'Password')).toBe(`Pass#59!${'x'.repeat(12)}`);
+
+    // 第一条附件已回收，第二条附件索引重排为 '0' 且内容完整
+    expect(loaded.getEntry(ids[0]).attachments).toHaveLength(0);
+    const entry1 = loaded.getEntry(ids[1]);
+    expect(entry1.attachments).toHaveLength(1);
+    expect(entry1.attachments[0].id).toBe('0');
+    expect(new TextDecoder().decode(loaded.readAttachment(ids[1], entry1.attachments[0].id))).toBe('SECOND-SECRET');
+    expect(att1.name).toBe('second.txt');
+  });
+
+  it('畸形外层头字段长度抛出受控 VaultError 而非 RangeError', async () => {
+    // 构造合法签名 + KDBX 4.1 + 长度错误的 COMPRESSION_FLAGS (2 字节而非 4 字节)
+    const malformed = new Uint8Array([
+      0x03, 0xd9, 0xa2, 0x9a,
+      0x67, 0xfb, 0x4b, 0xb5,
+      0x01, 0x00, 0x04, 0x00,
+      0x03, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00,
+    ]);
+    await expect(loadVault(malformed, { password: 'x' }, crypto)).rejects.toMatchObject({
+      code: 'INVALID_FILE',
+    });
+  });
 });

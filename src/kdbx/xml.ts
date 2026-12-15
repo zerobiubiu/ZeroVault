@@ -113,82 +113,122 @@ export class ProtectedStreamProcessor {
     }
   }
 
-  private xorWithStream(input: Uint8Array): Uint8Array {
-    if (this.cipher === 'none' || input.length === 0) {
-      return input.slice();
+  private generateKeystream(totalBytes: number): Uint8Array {
+    if (this.cipher === 'none' || totalBytes === 0) {
+      return new Uint8Array(0);
     }
-    const needed = this.streamOffset + input.length;
-    const fullStream =
-      this.cipher === 'salsa20'
-        ? this.crypto.salsa20Keystream(this.key32, this.nonce, needed)
-        : this.crypto.chacha20Keystream(this.key32, this.nonce, needed);
-    const out = new Uint8Array(input.length);
-    for (let i = 0; i < input.length; i++) {
-      out[i] = input[i] ^ fullStream[this.streamOffset + i];
-    }
-    this.streamOffset = needed;
-    wipeBytes(fullStream);
-    return out;
+    return this.cipher === 'salsa20'
+      ? this.crypto.salsa20Keystream(this.key32, this.nonce, totalBytes)
+      : this.crypto.chacha20Keystream(this.key32, this.nonce, totalBytes);
   }
 
   /**
-   * 解密 XML 中所有 Protected="True" 节点，返回按出现顺序生成的保护值槽位表，
-   * 并将 XML 节点内文本替换为占位标识，避免明文密码暴露于普通 XML 文本检查中。
+   * 解密 XML 中所有 Protected="True" 节点（O(N) 单次密钥流生成，避免大库 O(N^2) 性能退化），
+   * 返回按出现顺序生成的保护值槽位表，并将 XML 节点内文本替换为占位标识。
    */
   extractProtectedValues(doc: XmlDocument): Map<string, Uint8Array> {
     const secrets = new Map<string, Uint8Array>();
-    let seq = 0;
-    const walk = (el: XmlElement): void => {
+    const targets: Array<{ el: XmlElement; raw: Uint8Array }> = [];
+    let totalBytes = 0;
+
+    const collect = (el: XmlElement): void => {
       if (el.tagName === 'Value' && el.getAttribute('Protected')?.toLowerCase() === 'true') {
         const b64 = (el.textContent ?? '').trim();
         const raw = b64.length > 0 ? fromBase64(b64) : new Uint8Array(0);
-        const plain = this.xorWithStream(raw);
-        wipeBytes(raw);
-        const slotId = `zv_sec_${seq++}`;
-        secrets.set(slotId, plain);
-        el.setAttribute('ZeroVaultSlot', slotId);
-        el.textContent = '';
+        targets.push({ el, raw });
+        totalBytes += raw.length;
         return;
       }
       for (let node = el.firstChild; node; node = node.nextSibling) {
         if (node.nodeType === 1) {
-          walk(node as XmlElement);
+          collect(node as XmlElement);
         }
       }
     };
     if (doc.documentElement) {
-      walk(doc.documentElement);
+      collect(doc.documentElement);
+    }
+
+    const fullStream = this.generateKeystream(totalBytes);
+    try {
+      let offset = 0;
+      for (let seq = 0; seq < targets.length; seq++) {
+        const { el, raw } = targets[seq];
+        const plain = new Uint8Array(raw.length);
+        if (this.cipher === 'none') {
+          plain.set(raw);
+        } else {
+          for (let i = 0; i < raw.length; i++) {
+            plain[i] = raw[i] ^ fullStream[offset + i];
+          }
+          offset += raw.length;
+        }
+        wipeBytes(raw);
+        const slotId = `zv_sec_${seq}`;
+        secrets.set(slotId, plain);
+        el.setAttribute('ZeroVaultSlot', slotId);
+        el.textContent = '';
+      }
+      this.streamOffset += totalBytes;
+    } finally {
+      wipeBytes(fullStream);
     }
     return secrets;
   }
 
   /**
-   * 序列化导出前，将受保护槽位按文档顺序重新用新随机流加密写回 `<Value Protected="True">`。
+   * 序列化导出前，将受保护槽位按文档顺序以 O(N) 单次密钥流重新加密写回 `<Value Protected="True">`。
    */
   applyProtectedValues(doc: XmlDocument, secrets: ReadonlyMap<string, Uint8Array>): void {
-    const walk = (el: XmlElement): void => {
+    const targets: Array<{ el: XmlElement; plainBytes: Uint8Array; owned: boolean }> = [];
+    let totalBytes = 0;
+
+    const collect = (el: XmlElement): void => {
       if (el.tagName === 'Value' && el.getAttribute('Protected')?.toLowerCase() === 'true') {
         const slotId = el.getAttribute('ZeroVaultSlot');
         let plainBytes: Uint8Array;
+        let owned = false;
         if (slotId && secrets.has(slotId)) {
           plainBytes = secrets.get(slotId)!;
         } else {
           plainBytes = encodeUtf8(el.textContent ?? '');
+          owned = true;
         }
-        el.removeAttribute('ZeroVaultSlot');
-        const cipherBytes = this.xorWithStream(plainBytes);
-        el.textContent = cipherBytes.length > 0 ? toBase64(cipherBytes) : '';
-        wipeBytes(cipherBytes);
+        targets.push({ el, plainBytes, owned });
+        totalBytes += plainBytes.length;
         return;
       }
       for (let node = el.firstChild; node; node = node.nextSibling) {
         if (node.nodeType === 1) {
-          walk(node as XmlElement);
+          collect(node as XmlElement);
         }
       }
     };
     if (doc.documentElement) {
-      walk(doc.documentElement);
+      collect(doc.documentElement);
+    }
+
+    const fullStream = this.generateKeystream(totalBytes);
+    try {
+      let offset = 0;
+      for (const { el, plainBytes, owned } of targets) {
+        el.removeAttribute('ZeroVaultSlot');
+        const cipherBytes = new Uint8Array(plainBytes.length);
+        if (this.cipher === 'none') {
+          cipherBytes.set(plainBytes);
+        } else {
+          for (let i = 0; i < plainBytes.length; i++) {
+            cipherBytes[i] = plainBytes[i] ^ fullStream[offset + i];
+          }
+          offset += plainBytes.length;
+        }
+        el.textContent = cipherBytes.length > 0 ? toBase64(cipherBytes) : '';
+        wipeBytes(cipherBytes);
+        if (owned) wipeBytes(plainBytes);
+      }
+      this.streamOffset += totalBytes;
+    } finally {
+      wipeBytes(fullStream);
     }
   }
 

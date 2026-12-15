@@ -11,3 +11,4 @@
 | [0003-ui-polish-logo-cutout-autounlock.md](0003-ui-polish-logo-cutout-autounlock.md) | 已执行 | `0.1.2` | 原创几何盾锁 Logo、异形屏/状态栏安全区、启动自动唤起默认库解锁与全页 UI 布局文案重构 |
 | [0004-remove-watchtower.md](0004-remove-watchtower.md) | 已执行 | `0.1.3` | 移除安全体检（Watchtower）模块与导航入口，精简为三栏并构建 0.1.3 Release APK |
 | [0005-open-source-and-release-ci.md](0005-open-source-and-release-ci.md) | 已执行 | `0.1.3` | MIT 开源协议、安全 CI 工作流及 GitHub Release 自动打包发布 APK |
+| [0006-security-and-stability-hardening.md](0006-security-and-stability-hardening.md) | 已执行 | `0.1.4` | 全量 Critical/High/Medium 安全与稳定性修复（Autofill 防钓鱼与后台锁库、SAF 写前备份、剪贴板后台清除、KDBX O(N) 优化与偏好持久化） |

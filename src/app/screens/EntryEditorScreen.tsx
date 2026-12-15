@@ -2,8 +2,9 @@
  * 条目新建与编辑页（EntryEditorScreen）：
  * - 统一 ScreenHeader；Placeholder 仅放输入示例；零冗余说明。
  */
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { encodeBase32, type TotpConfig } from '../../kdbx';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword } from '../../security';
 import { useTheme } from '../../theme';
 import {
@@ -18,8 +19,34 @@ import { ContentFrame, ScreenHeader, useSafeInsets } from '../components/SafeLay
 import { StrengthMeter } from '../components/StrengthMeter';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
+const LEGACY_TOTP_KEYS = [
+  'TOTP',
+  'TimeOtp-Secret-Base32',
+  'TimeOtp-Secret-Hex',
+  'TimeOtp-Secret-Base64',
+  'TimeOtp-Secret-UTF8',
+  'TimeOtp-Length',
+  'TimeOtp-Period',
+  'TimeOtp-Algorithm',
+  'TOTP Seed',
+  'TOTP Settings',
+] as const;
+
+const TOTP_INTERNAL_KEYS = new Set<string>(['otp', ...LEGACY_TOTP_KEYS]);
+
+function formatTotpConfigAsUri(cfg: TotpConfig, fallbackLabel: string): string {
+  const label = encodeURIComponent(cfg.account || fallbackLabel || 'ZeroVault');
+  const params: string[] = [`secret=${encodeBase32(cfg.secret)}`];
+  if (cfg.issuer) params.push(`issuer=${encodeURIComponent(cfg.issuer)}`);
+  if (cfg.algorithm !== 'SHA1') params.push(`algorithm=${cfg.algorithm}`);
+  if (cfg.digits !== 6) params.push(`digits=${cfg.digits}`);
+  if (cfg.period !== 30) params.push(`period=${cfg.period}`);
+  return `otpauth://totp/${label}?${params.join('&')}`;
+}
+
 interface EditableCustomField {
   readonly id: number;
+  readonly originalKey?: string;
   key: string;
   value: string;
   protected: boolean;
@@ -38,7 +65,7 @@ export function EntryEditorScreen({
 }): React.JSX.Element {
   const { colors, spacing, radius, fontSize, fontWeight } = useTheme();
   const insets = useSafeInsets();
-  const { groups, crypto, getEntryDetail, readEntryField, upsertEntry } = useVaultCoordinator();
+  const { groups, crypto, getEntryDetail, readEntryField, readEntryTotp, upsertEntry } = useVaultCoordinator();
 
   const existing = useMemo(() => {
     if (!entryId) return null;
@@ -51,6 +78,14 @@ export function EntryEditorScreen({
 
   const selectableGroups = useMemo(() => groups.filter((g) => !g.isRecycleBin), [groups]);
 
+  const initialTotp = useMemo(() => {
+    if (!existing) return '';
+    const direct = readEntryField(existing.id, 'otp');
+    if (direct) return direct;
+    const cfg = readEntryTotp(existing.id);
+    return cfg ? formatTotpConfigAsUri(cfg, existing.username || existing.title) : '';
+  }, [existing, readEntryField, readEntryTotp]);
+
   const [groupId, setGroupId] = useState(existing?.groupId ?? selectableGroups[0]?.id ?? '');
   const [title, setTitle] = useState(existing?.title ?? prefill?.title ?? '');
   const [username, setUsername] = useState(existing?.username ?? prefill?.username ?? '');
@@ -58,19 +93,21 @@ export function EntryEditorScreen({
     existing ? readEntryField(existing.id, 'Password') : (prefill?.password ?? ''),
   );
   const [url, setUrl] = useState(existing?.url ?? prefill?.url ?? '');
-  const [totpUri, setTotpUri] = useState(existing ? readEntryField(existing.id, 'otp') : '');
+  const [totpUri, setTotpUri] = useState(initialTotp);
   const [tagsText, setTagsText] = useState(existing ? existing.tags.join(', ') : '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [expires, setExpires] = useState(existing?.expires ?? false);
   const [expiryDate, setExpiryDate] = useState(
     existing?.expiryTime ? existing.expiryTime.slice(0, 10) : '',
   );
+  const nextFieldIdRef = useRef(1000);
   const [customFields, setCustomFields] = useState<EditableCustomField[]>(() =>
     existing
       ? existing.customFields
-          .filter((f) => f.key !== 'otp')
+          .filter((f) => !TOTP_INTERNAL_KEYS.has(f.key))
           .map((f, idx) => ({
             id: idx + 1,
+            originalKey: f.key,
             key: f.key,
             value: f.protected ? readEntryField(existing.id, f.key) : (f.value ?? ''),
             protected: f.protected,
@@ -86,10 +123,8 @@ export function EntryEditorScreen({
   };
 
   const handleAddCustomField = () => {
-    setCustomFields((prev) => [
-      ...prev,
-      { id: Date.now(), key: '', value: '', protected: false },
-    ]);
+    const id = nextFieldIdRef.current++;
+    setCustomFields((prev) => [...prev, { id, key: '', value: '', protected: false }]);
   };
 
   const handleSave = async () => {
@@ -97,20 +132,41 @@ export function EntryEditorScreen({
       setErrorText('请填写标题。');
       return;
     }
+
+    let expiryIso: string | undefined;
+    if (expires) {
+      const trimmedDate = expiryDate.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) || Number.isNaN(Date.parse(`${trimmedDate}T23:59:59Z`))) {
+        setErrorText('到期日期格式无效，请使用 YYYY-MM-DD（例如 2027-06-30）。');
+        return;
+      }
+      expiryIso = `${trimmedDate}T23:59:59Z`;
+    }
+
     setErrorText(null);
     setSaving(true);
     try {
+      const deletedSet = new Set<string>(removedKeys);
+      // 自定义字段重命名时，自动移除旧字段名，防止产生重复副本
+      for (const f of customFields) {
+        if (f.originalKey && f.originalKey !== f.key.trim()) {
+          deletedSet.add(f.originalKey);
+        }
+      }
+      // 若用户修改或清空了 TOTP，同步清理历史 KeePass/KeeTrayTOTP 兼容字段，统一规范到 otp
+      const totpChanged = totpUri.trim() !== initialTotp.trim();
+      if (totpChanged) {
+        for (const legacyKey of LEGACY_TOTP_KEYS) {
+          deletedSet.add(legacyKey);
+        }
+      }
+
       const patches = [
-        ...removedKeys.map((key) => ({ key, value: null as string | null })),
+        ...Array.from(deletedSet).map((key) => ({ key, value: null as string | null })),
         ...customFields
           .filter((f) => f.key.trim().length > 0)
           .map((f) => ({ key: f.key.trim(), value: f.value, protected: f.protected })),
       ];
-
-      const expiryIso =
-        expires && /^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim())
-          ? `${expiryDate.trim()}T23:59:59Z`
-          : undefined;
 
       const saved = await upsertEntry({
         id: existing?.id,
@@ -119,7 +175,7 @@ export function EntryEditorScreen({
         username: username.trim(),
         password,
         url: url.trim(),
-        totpUri: totpUri.trim(),
+        totpUri: totpChanged || !existing ? totpUri.trim() : undefined,
         tags: tagsText
           .split(/[,;，；]+/)
           .map((s) => s.trim())
@@ -138,7 +194,10 @@ export function EntryEditorScreen({
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <ScreenHeader
         title={existing ? '编辑条目' : '新建条目'}
         left={<Button label="取消" variant="ghost" compact onPress={onClose} />}
@@ -278,8 +337,9 @@ export function EntryEditorScreen({
                     variant="danger-ghost"
                     compact
                     onPress={() => {
-                      if (item.key.trim()) {
-                        setRemovedKeys((prev) => [...prev, item.key.trim()]);
+                      const keyToRemove = item.originalKey || item.key.trim();
+                      if (keyToRemove) {
+                        setRemovedKeys((prev) => [...prev, keyToRemove]);
                       }
                       setCustomFields((prev) => prev.filter((f) => f.id !== item.id));
                     }}
@@ -295,6 +355,9 @@ export function EntryEditorScreen({
                   placeholder="字段值"
                   placeholderTextColor={colors.textMuted}
                   secureTextEntry={item.protected}
+                  autoCorrect={false}
+                  autoComplete={item.protected ? 'off' : undefined}
+                  importantForAutofill={item.protected ? 'no' : 'auto'}
                   style={{
                     backgroundColor: colors.surfaceSunken,
                     color: colors.text,
@@ -317,6 +380,6 @@ export function EntryEditorScreen({
           </SurfaceCard>
         </ContentFrame>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

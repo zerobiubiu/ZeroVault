@@ -202,6 +202,7 @@ export interface VaultModel {
   readonly description: string;
   readonly locked: boolean;
   readonly dirty: boolean;
+  readonly recycleBinEnabled: boolean;
   readonly recycleBinId: string | null;
   listGroups(): readonly VaultGroup[];
   listEntries(options?: { includeRecycled?: boolean }): readonly VaultEntrySummary[];

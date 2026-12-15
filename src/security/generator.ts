@@ -2,7 +2,7 @@
  * ZeroVault 强密码、易记词组（Passphrase）与 PIN 生成器 + 密码强度熵评估引擎。
  * 全部随机抽取基于密码学安全随机源（CSPRNG）与拒绝采样，杜绝模偏差（Modulo Bias）。
  */
-import { createFallbackCryptoProvider, type CryptoProvider } from '../kdbx';
+import { createRuntimeCryptoProvider, wipeBytes, type CryptoProvider } from '../kdbx';
 
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const LOWER = 'abcdefghijklmnopqrstuvwxyz';
@@ -95,18 +95,49 @@ export const DEFAULT_PASSPHRASE_OPTIONS: PassphraseGeneratorOptions = {
   includeNumber: true,
 };
 
-/** 拒绝采样安全随机整数 [0, maxExclusive) */
-function randomInt(maxExclusive: number, crypto: CryptoProvider): number {
-  if (maxExclusive <= 1) return 0;
-  const maxU32 = 0x100000000;
-  const limit = maxU32 - (maxU32 % maxExclusive);
-  while (true) {
-    const buf = crypto.randomBytes(4);
-    const value = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, false);
-    if (value < limit) {
-      return value % maxExclusive;
+/** 批量随机字节池，降低同步跨桥 randomBytes 调用频次并保证用后立即擦除 */
+class RandomPool {
+  private buf: Uint8Array = new Uint8Array(0);
+  private offset = 0;
+
+  constructor(
+    private readonly crypto: CryptoProvider,
+    private readonly batchSize = 128,
+  ) {}
+
+  nextU32(): number {
+    if (this.offset + 4 > this.buf.length) {
+      wipeBytes(this.buf);
+      this.buf = this.crypto.randomBytes(this.batchSize);
+      this.offset = 0;
+    }
+    const v = new DataView(this.buf.buffer, this.buf.byteOffset + this.offset, 4).getUint32(0, false);
+    this.offset += 4;
+    return v;
+  }
+
+  nextInt(maxExclusive: number): number {
+    if (maxExclusive <= 1) return 0;
+    const maxU32 = 0x100000000;
+    const limit = maxU32 - (maxU32 % maxExclusive);
+    while (true) {
+      const value = this.nextU32();
+      if (value < limit) {
+        return value % maxExclusive;
+      }
     }
   }
+
+  destroy(): void {
+    wipeBytes(this.buf);
+    this.buf = new Uint8Array(0);
+    this.offset = 0;
+  }
+}
+
+function clampSafeInt(raw: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(raw)));
 }
 
 function filterChars(chars: string, excludeAmbiguous: boolean): string {
@@ -116,9 +147,9 @@ function filterChars(chars: string, excludeAmbiguous: boolean): string {
     .join('');
 }
 
-function secureShuffle<T>(arr: T[], crypto: CryptoProvider): T[] {
+function secureShuffle<T>(arr: T[], pool: RandomPool): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1, crypto);
+    const j = pool.nextInt(i + 1);
     const tmp = arr[i];
     arr[i] = arr[j];
     arr[j] = tmp;
@@ -128,9 +159,9 @@ function secureShuffle<T>(arr: T[], crypto: CryptoProvider): T[] {
 
 export function generatePassword(
   options: PasswordGeneratorOptions = DEFAULT_PASSWORD_OPTIONS,
-  crypto: CryptoProvider = createFallbackCryptoProvider(),
+  crypto: CryptoProvider = createRuntimeCryptoProvider(),
 ): string {
-  const length = Math.max(4, Math.min(128, Math.floor(options.length)));
+  const length = clampSafeInt(options.length, 4, 128, DEFAULT_PASSWORD_OPTIONS.length);
   const pools: string[] = [];
   if (options.uppercase) pools.push(filterChars(UPPER, options.excludeAmbiguous));
   if (options.lowercase) pools.push(filterChars(LOWER, options.excludeAmbiguous));
@@ -142,49 +173,63 @@ export function generatePassword(
 
   const combined = pools.join('');
   const chars: string[] = [];
-
-  // 保证每个启用的字符池至少包含 1 个字符（长度允许时）
-  for (const pool of pools) {
-    if (chars.length < length) {
-      chars.push(pool[randomInt(pool.length, crypto)]);
+  const rand = new RandomPool(crypto, Math.max(64, length * 8));
+  try {
+    // 保证每个启用的字符池至少包含 1 个字符（长度允许时）
+    for (const pool of pools) {
+      if (chars.length < length) {
+        chars.push(pool[rand.nextInt(pool.length)]);
+      }
     }
+    while (chars.length < length) {
+      chars.push(combined[rand.nextInt(combined.length)]);
+    }
+    return secureShuffle(chars, rand).join('');
+  } finally {
+    rand.destroy();
   }
-  while (chars.length < length) {
-    chars.push(combined[randomInt(combined.length, crypto)]);
-  }
-  return secureShuffle(chars, crypto).join('');
 }
 
 export function generatePassphrase(
   options: PassphraseGeneratorOptions = DEFAULT_PASSPHRASE_OPTIONS,
-  crypto: CryptoProvider = createFallbackCryptoProvider(),
+  crypto: CryptoProvider = createRuntimeCryptoProvider(),
 ): string {
-  const count = Math.max(3, Math.min(12, Math.floor(options.wordCount)));
+  const count = clampSafeInt(options.wordCount, 3, 12, DEFAULT_PASSPHRASE_OPTIONS.wordCount);
   const words: string[] = [];
-  for (let i = 0; i < count; i++) {
-    let w = WORDLIST[randomInt(WORDLIST.length, crypto)];
-    if (options.capitalize) {
-      w = w.charAt(0).toUpperCase() + w.slice(1);
+  const rand = new RandomPool(crypto, 64);
+  try {
+    for (let i = 0; i < count; i++) {
+      let w = WORDLIST[rand.nextInt(WORDLIST.length)];
+      if (options.capitalize) {
+        w = w.charAt(0).toUpperCase() + w.slice(1);
+      }
+      words.push(w);
     }
-    words.push(w);
+    if (options.includeNumber) {
+      const idx = rand.nextInt(words.length);
+      words[idx] = `${words[idx]}${rand.nextInt(90) + 10}`;
+    }
+    return words.join(options.separator);
+  } finally {
+    rand.destroy();
   }
-  if (options.includeNumber) {
-    const idx = randomInt(words.length, crypto);
-    words[idx] = `${words[idx]}${randomInt(90, crypto) + 10}`;
-  }
-  return words.join(options.separator);
 }
 
 export function generatePin(
   length = 6,
-  crypto: CryptoProvider = createFallbackCryptoProvider(),
+  crypto: CryptoProvider = createRuntimeCryptoProvider(),
 ): string {
-  const safeLen = Math.max(4, Math.min(16, Math.floor(length)));
-  let out = '';
-  for (let i = 0; i < safeLen; i++) {
-    out += String(randomInt(10, crypto));
+  const safeLen = clampSafeInt(length, 4, 16, 6);
+  const rand = new RandomPool(crypto, 64);
+  try {
+    let out = '';
+    for (let i = 0; i < safeLen; i++) {
+      out += String(rand.nextInt(10));
+    }
+    return out;
+  } finally {
+    rand.destroy();
   }
-  return out;
 }
 
 export function evaluatePasswordStrength(password: string): PasswordStrengthReport {

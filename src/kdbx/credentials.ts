@@ -41,7 +41,7 @@ export function parseKeyFileComponent(bytes: Uint8Array, crypto: CryptoProvider)
     throw new VaultError('INVALID_KEYFILE', '密钥文件包含不安全的 XML 实体声明，已拒绝。');
   }
 
-  if (/^\s*(?:<\?xml[\s\S]*?\?>\s*)?<KeyFile(?:\s|>)/u.test(asText)) {
+  if (/^\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<KeyFile(?:\s|>)/u.test(asText)) {
     let parsed: Uint8Array | undefined;
     try {
       const doc = parseSafeXml(asText, 'KeyFile');

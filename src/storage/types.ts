@@ -98,6 +98,15 @@ export type ConflictResolution =
   | 'use-remote-discard-local'
   | 'save-local-recovery-then-use-remote';
 
+/** 非秘密应用偏好持久化结构（安全超时、防截屏、剪贴板、Autofill 开关与主题模式） */
+export interface PersistedAppPreferences {
+  readonly autoLockTimeoutMs?: 0 | 60_000 | 300_000 | 900_000 | 1_800_000 | -1;
+  readonly clipboardClearMs?: number;
+  readonly secureScreenEnabled?: boolean;
+  readonly autofillSyncEnabled?: boolean;
+  readonly themeMode?: 'system' | 'light' | 'dark';
+}
+
 export type StorageErrorCode =
   | 'unsafe-url'
   | 'auth-failed'

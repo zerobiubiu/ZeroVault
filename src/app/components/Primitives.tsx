@@ -325,6 +325,9 @@ export function FormField({
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
         autoCorrect={false}
+        autoComplete={secure ? 'off' : undefined}
+        importantForAutofill={secure ? 'no' : 'auto'}
+        textContentType={secure ? 'none' : undefined}
         style={{
           backgroundColor: colors.surfaceSunken,
           color: colors.text,

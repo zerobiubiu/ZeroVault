@@ -1,5 +1,5 @@
 /**
- * Android 原生模块（ZeroVaultCrypto / ZeroVaultBiometric / ZeroVaultStorage）的类型契约。
+ * Android 原生模块（ZeroVaultCrypto / ZeroVaultBiometric / ZeroVaultStorage / ZeroVaultWebDav）的类型契约。
  */
 
 export interface BiometricCapability {
@@ -14,6 +14,8 @@ export interface SealedPayload {
   readonly ivB64: string;
   readonly ciphertextB64: string;
   readonly strongBox?: boolean;
+  readonly keyAlias?: string;
+  readonly version?: number;
 }
 
 export interface SafDocumentHandle {
@@ -99,7 +101,10 @@ export interface NativeWebDavBridge {
     bodyB64: string | null,
     contentType: string | null,
     timeoutMs: number,
+    allowInsecureHttp: boolean,
+    requestId: string | null,
   ): Promise<NativeWebDavResponse>;
+  cancelRequest?(requestId: string): void;
 }
 
 export interface SystemWindowInsets {
@@ -118,11 +123,13 @@ export interface NativeStorageBridge {
   writePrivateFileBase64(relativePath: string, dataB64: string): Promise<boolean>;
   deletePrivateFile(relativePath: string): Promise<boolean>;
   setSecureScreen(enabled: boolean): Promise<boolean>;
+  getElapsedRealtimeMsSync?(): number;
   getSystemInsetsSync?(): SystemWindowInsets;
   setSystemBarsStyle?(darkIcons: boolean): void;
   copySensitiveToClipboard(text: string, label: string, clearAfterMs: number): Promise<boolean>;
   isAutofillServiceEnabled(): Promise<boolean>;
   openAutofillSettings(): Promise<boolean>;
+  configureAutofillAutoLock?(timeoutMs: number): Promise<boolean>;
   syncAutofillSession(vaultId: string, entries: readonly AutofillEntryPayload[]): Promise<boolean>;
   clearAutofillSession(): Promise<boolean>;
   consumePendingAutofillSave(): Promise<PendingAutofillSave | null>;

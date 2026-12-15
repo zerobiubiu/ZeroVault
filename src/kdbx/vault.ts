@@ -198,12 +198,33 @@ class KdbxVaultSession implements VaultModel {
     return this.state.dirty;
   }
 
+  get recycleBinEnabled(): boolean {
+    if (this.state.locked) return false;
+    return getChildText(this.metaElement, 'RecycleBinEnabled').trim().toLowerCase() !== 'false';
+  }
+
   get recycleBinId(): string | null {
     if (this.state.locked) return null;
-    const enabled = getChildText(this.metaElement, 'RecycleBinEnabled').trim().toLowerCase();
-    if (enabled === 'false') return null;
+    if (!this.recycleBinEnabled) return null;
     const uuid = getChildText(this.metaElement, 'RecycleBinUUID').trim();
     return isZeroUuid(uuid) ? null : uuid;
+  }
+
+  /** 递归擦除并释放被删除 XML 子树内关联的全部受保护字节槽位，防止明文残留内存 */
+  private releaseSecretsInSubtree(node: XmlElement): void {
+    if (node.tagName === 'Value') {
+      const slotId = node.getAttribute('ZeroVaultSlot');
+      if (slotId) {
+        wipeBytes(this.state.secrets.get(slotId));
+        this.state.secrets.delete(slotId);
+        node.removeAttribute('ZeroVaultSlot');
+      }
+    }
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 1) {
+        this.releaseSecretsInSubtree(child as XmlElement);
+      }
+    }
   }
 
   private getStringNode(entryEl: XmlElement, key: string): XmlElement | null {
@@ -628,6 +649,7 @@ class KdbxVaultSession implements VaultModel {
       throw new VaultError('NOT_FOUND', `未找到分组：${groupId}`);
     }
     if (options.permanent || groupId === this.recycleBinId) {
+      this.releaseSecretsInSubtree(target);
       target.parentNode.removeChild(target);
     } else {
       const bin = this.ensureRecycleBinGroup();
@@ -669,6 +691,7 @@ class KdbxVaultSession implements VaultModel {
     const snapshots = childElements(historyEl, 'Entry');
     while (snapshots.length > maxItems) {
       const oldest = snapshots.shift()!;
+      this.releaseSecretsInSubtree(oldest);
       historyEl.removeChild(oldest);
     }
   }
@@ -759,6 +782,7 @@ class KdbxVaultSession implements VaultModel {
     if (!ctx) throw new VaultError('NOT_FOUND', `未找到条目：${id}`);
     const recycleEnabled = getChildText(this.metaElement, 'RecycleBinEnabled').trim().toLowerCase() !== 'false';
     if (options.permanent || ctx.recycled || !recycleEnabled) {
+      this.releaseSecretsInSubtree(ctx.entryEl);
       ctx.entryEl.parentNode?.removeChild(ctx.entryEl);
     } else {
       const bin = this.ensureRecycleBinGroup();
@@ -815,6 +839,40 @@ class KdbxVaultSession implements VaultModel {
     return { id: refId, name, size: data.byteLength };
   }
 
+  private collectReferencedBinaryIds(): Set<string> {
+    const refs = new Set<string>();
+    const walk = (el: XmlElement): void => {
+      if (el.tagName === 'Binary') {
+        const refId = firstChildElement(el, 'Value')?.getAttribute('Ref');
+        if (refId) refs.add(refId);
+      }
+      for (let child = el.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 1) walk(child as XmlElement);
+      }
+    };
+    walk(this.rootGroupElement);
+    return refs;
+  }
+
+  private remapBinaryRefs4(removedIndex: number): void {
+    const walk = (el: XmlElement): void => {
+      if (el.tagName === 'Binary') {
+        const valEl = firstChildElement(el, 'Value');
+        const refStr = valEl?.getAttribute('Ref');
+        if (valEl && refStr) {
+          const idx = Number.parseInt(refStr, 10);
+          if (Number.isInteger(idx) && idx > removedIndex) {
+            valEl.setAttribute('Ref', String(idx - 1));
+          }
+        }
+      }
+      for (let child = el.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 1) walk(child as XmlElement);
+      }
+    };
+    walk(this.rootGroupElement);
+  }
+
   removeAttachment(entryId: string, attachmentId: string): void {
     this.assertUnlocked();
     const ctx = this.findEntryWithContext(entryId);
@@ -822,6 +880,28 @@ class KdbxVaultSession implements VaultModel {
     for (const binEl of childElements(ctx.entryEl, 'Binary')) {
       if (firstChildElement(binEl, 'Value')?.getAttribute('Ref') === attachmentId) {
         ctx.entryEl.removeChild(binEl);
+        // 若全库（含历史快照）已无任何条目引用该附件，则回收底层附件字节，防止敏感附件永久残留
+        const remainingRefs = this.collectReferencedBinaryIds();
+        if (!remainingRefs.has(attachmentId)) {
+          if (this.isKdbx4) {
+            const idx = Number.parseInt(attachmentId, 10);
+            if (Number.isInteger(idx) && idx >= 0 && idx < this.state.binaries4.length) {
+              wipeBytes(this.state.binaries4[idx].data);
+              this.state.binaries4.splice(idx, 1);
+              this.remapBinaryRefs4(idx);
+            }
+          } else {
+            const binariesEl = firstChildElement(this.metaElement, 'Binaries');
+            if (binariesEl) {
+              for (const metaBin of childElements(binariesEl, 'Binary')) {
+                if (metaBin.getAttribute('ID') === attachmentId) {
+                  binariesEl.removeChild(metaBin);
+                  break;
+                }
+              }
+            }
+          }
+        }
         this.touchTimes(ctx.entryEl, false);
         this.state.dirty = true;
         return;
@@ -1159,15 +1239,15 @@ export function createVault(
 
   const now = formatKdbxTime(new Date().toISOString(), isKdbx4);
   const rootUuid = generateUuidBase64((len) => crypto.randomBytes(len));
-  const dbName = (options.name?.trim() || 'ZeroVault 密码库').replace(/[<>&]/g, '');
-  const dbDesc = (options.description ?? '').replace(/[<>&]/g, '');
+  const dbName = options.name?.trim() || 'ZeroVault 密码库';
+  const dbDesc = options.description ?? '';
 
   const skeletonXml = `<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <KeePassFile>
   <Meta>
     <Generator>ZeroVault</Generator>
-    <DatabaseName>${dbName}</DatabaseName>
-    <DatabaseDescription>${dbDesc}</DatabaseDescription>
+    <DatabaseName></DatabaseName>
+    <DatabaseDescription></DatabaseDescription>
     <RecycleBinEnabled>True</RecycleBinEnabled>
     <RecycleBinUUID>AAAAAAAAAAAAAAAAAAAAAA==</RecycleBinUUID>
     <HistoryMaxItems>10</HistoryMaxItems>
@@ -1176,7 +1256,7 @@ export function createVault(
   <Root>
     <Group>
       <UUID>${rootUuid}</UUID>
-      <Name>${dbName}</Name>
+      <Name></Name>
       <Notes></Notes>
       <IconID>48</IconID>
       <Times>
@@ -1192,6 +1272,13 @@ export function createVault(
 </KeePassFile>`;
 
   const doc = parseSafeXml(skeletonXml, 'KeePassFile');
+  // 通过 DOM textContent 安全写入，避免含 & / < / > 的库名被篡改或破坏 XML 结构
+  const rootEl = doc.documentElement!;
+  const metaNode = firstChildElement(rootEl, 'Meta')!;
+  setChildText(doc, metaNode, 'DatabaseName', dbName);
+  setChildText(doc, metaNode, 'DatabaseDescription', dbDesc);
+  const rootGroupNode = firstChildElement(firstChildElement(rootEl, 'Root')!, 'Group')!;
+  setChildText(doc, rootGroupNode, 'Name', dbName);
   const state: InternalState = {
     version,
     cipher,

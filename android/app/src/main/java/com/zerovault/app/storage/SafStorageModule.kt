@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,10 +12,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
-import android.view.WindowManager
 import android.view.autofill.AutofillManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,17 +28,30 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
+import com.zerovault.app.MainApplication
 import com.zerovault.app.autofill.AutofillEntryRecord
 import com.zerovault.app.autofill.AutofillSessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * ZeroVault 存储与系统边界模块：
- * - Android SAF（Storage Access Framework）持久化文档读写
- * - 应用私有沙盒文件读写（含路径穿越防护）
- * - FLAG_SECURE 防截屏控制
- * - 敏感剪贴板标记（Android 13+ EXTRA_IS_SENSITIVE）与定时清理
- * - AutofillService 状态查询、系统设置引导与进程内安全会话同步
+ * - Android SAF 文档持久化异步读写（强校验 content://、64 MiB 上限、写前自动本地备份 + fd.sync()）；
+ * - 应用私有沙盒文件异步原子读写（唯一临时文件 + fsync + 路径穿越防护）；
+ * - 全局 FLAG_SECURE 策略控制（覆盖全部 Activity）；
+ * - 监听式敏感剪贴板清除（不后台读取剪贴板、不驻留明文快照、API 24+ 写入 IS_SENSITIVE 标记）；
+ * - 单调时钟接口与 Autofill 进程内安全会话同步及后台自动锁库配置。
  */
 class SafStorageModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
@@ -46,42 +60,53 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
     private const val REQ_OPEN_DOCUMENT = 49101
     private const val REQ_CREATE_DOCUMENT = 49102
     private const val SANDBOX_ROOT_DIR = "zerovault"
+    private const val MAX_FILE_BYTES = 64 * 1024 * 1024 // 64 MiB
+    private const val EXTRA_IS_SENSITIVE_COMPAT = "android.content.extra.IS_SENSITIVE"
   }
 
-  private var pendingPromise: Promise? = null
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val pendingPromise = AtomicReference<Promise?>(null)
   private val mainHandler = Handler(Looper.getMainLooper())
   private var clipboardClearRunnable: Runnable? = null
+  private val clipboardGeneration = AtomicLong(0L)
+  @Volatile
+  private var clipListenerRegistered = false
+
+  private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+    // 任意外部复制都会递增代次，使既有延迟清除任务自动失效，绝不误清用户后续复制内容
+    clipboardGeneration.incrementAndGet()
+  }
 
   private val activityListener: ActivityEventListener = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
       if (requestCode != REQ_OPEN_DOCUMENT && requestCode != REQ_CREATE_DOCUMENT) return
-      val promise = pendingPromise ?: return
-      pendingPromise = null
+      val promise = pendingPromise.getAndSet(null) ?: return
 
       if (resultCode != Activity.RESULT_OK || data?.data == null) {
         promise.reject("SAF_CANCELED", "用户取消了文件选择")
         return
       }
       val uri = data.data!!
-      try {
-        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      scope.launch {
         try {
-          reactContext.contentResolver.takePersistableUriPermission(uri, flags)
-        } catch (_: SecurityException) {
-          // 部分只读 SAF 提供者仅允许持久读权限
+          val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
           try {
-            reactContext.contentResolver.takePersistableUriPermission(
-              uri,
-              Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
+            reactContext.contentResolver.takePersistableUriPermission(uri, flags)
           } catch (_: SecurityException) {
-            // 临时 URI 依然可用于单次读取
+            try {
+              reactContext.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+              )
+            } catch (_: SecurityException) {
+              // 临时 URI 仍可用于单次读取
+            }
           }
+          val meta = queryUriMeta(uri)
+          promise.resolve(meta)
+        } catch (e: Exception) {
+          promise.reject("SAF_RESULT_ERROR", e.message, e)
         }
-        val meta = queryUriMeta(uri)
-        promise.resolve(meta)
-      } catch (e: Exception) {
-        promise.reject("SAF_RESULT_ERROR", e.message, e)
       }
     }
   }
@@ -91,6 +116,24 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun getName(): String = "ZeroVaultStorage"
+
+  override fun invalidate() {
+    reactContext.removeActivityEventListener(activityListener)
+    pendingPromise.getAndSet(null)?.reject("SAF_CANCELED", "存储模块已销毁")
+    clipboardClearRunnable?.let { mainHandler.removeCallbacks(it) }
+    clipboardClearRunnable = null
+    if (clipListenerRegistered) {
+      try {
+        val clipboard = reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.removePrimaryClipChangedListener(clipChangedListener)
+      } catch (_: Exception) {
+        // 忽略反注册异常
+      }
+      clipListenerRegistered = false
+    }
+    scope.cancel()
+    super.invalidate()
+  }
 
   private fun queryUriMeta(uri: Uri) = Arguments.createMap().apply {
     var displayName = uri.lastPathSegment ?: "database.kdbx"
@@ -119,6 +162,88 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
     return target
   }
 
+  private fun assertContentUri(uriString: String): Uri {
+    val uri = Uri.parse(uriString)
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT) {
+      "SAF 操作仅允许 content:// URI，已拒绝: ${uri.scheme ?: "unknown"}"
+    }
+    return uri
+  }
+
+  private fun readBoundedStream(input: java.io.InputStream, maxBytes: Int = MAX_FILE_BYTES): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0
+    input.use { stream ->
+      while (true) {
+        val read = stream.read(buf)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) {
+          throw IllegalStateException("文件体积超过 ${maxBytes / (1024 * 1024)} MiB 安全上限")
+        }
+        out.write(buf, 0, read)
+      }
+    }
+    return out.toByteArray()
+  }
+
+  private fun writeAtomicPrivateBytes(file: File, bytes: ByteArray) {
+    file.parentFile?.mkdirs()
+    val tmp = File.createTempFile("${file.name}.", ".tmp", file.parentFile)
+    try {
+      FileOutputStream(tmp).use { fos ->
+        fos.write(bytes)
+        fos.flush()
+        try {
+          fos.fd.sync()
+        } catch (_: Exception) {
+          // 某些虚拟文件系统不支持 fsync
+        }
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        try {
+          Files.move(
+            tmp.toPath(),
+            file.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+          )
+        } catch (_: Exception) {
+          Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+      } else {
+        if (!tmp.renameTo(file)) {
+          tmp.copyTo(file, overwrite = true)
+          tmp.delete()
+        }
+      }
+    } finally {
+      if (tmp.exists()) tmp.delete()
+    }
+  }
+
+  /**
+   * 写入外部 SAF 文档前，先将原文件内容备份到应用私有目录，防止写入中断导致原库损坏无法找回。
+   */
+  private fun backupSafDocumentBeforeWrite(uri: Uri) {
+    try {
+      val existing = reactContext.contentResolver.openInputStream(uri)?.use {
+        readBoundedStream(it, MAX_FILE_BYTES)
+      }
+      if (existing != null && existing.isNotEmpty()) {
+        val uriHash = MessageDigest.getInstance("SHA-256")
+          .digest(uri.toString().toByteArray(Charsets.UTF_8))
+          .take(8)
+          .joinToString("") { "%02x".format(it) }
+        val backupFile = resolveSafePrivateFile("backups/saf_${uriHash}.bak.kdbx")
+        writeAtomicPrivateBytes(backupFile, existing)
+      }
+    } catch (_: Exception) {
+      // 新建空文档或只写 URI 无法预读，跳过预备份
+    }
+  }
+
   @ReactMethod
   fun pickDocument(promise: Promise) {
     val activity = reactContext.currentActivity
@@ -126,21 +251,25 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
       promise.reject("NO_ACTIVITY", "当前没有可见的 Activity")
       return
     }
-    if (pendingPromise != null) {
+    if (!pendingPromise.compareAndSet(null, promise)) {
       promise.reject("SAF_BUSY", "已有正在进行的文件选择操作")
       return
     }
-    pendingPromise = promise
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-      addCategory(Intent.CATEGORY_OPENABLE)
-      type = "*/*"
-      addFlags(
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-      )
+    try {
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+      }
+      activity.startActivityForResult(intent, REQ_OPEN_DOCUMENT)
+    } catch (e: Exception) {
+      pendingPromise.compareAndSet(promise, null)
+      promise.reject("SAF_LAUNCH_ERROR", e.message ?: "无法启动系统文件选择器", e)
     }
-    activity.startActivityForResult(intent, REQ_OPEN_DOCUMENT)
   }
 
   @ReactMethod
@@ -150,118 +279,166 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
       promise.reject("NO_ACTIVITY", "当前没有可见的 Activity")
       return
     }
-    if (pendingPromise != null) {
+    if (!pendingPromise.compareAndSet(null, promise)) {
       promise.reject("SAF_BUSY", "已有正在进行的文件创建操作")
       return
     }
-    pendingPromise = promise
-    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-      addCategory(Intent.CATEGORY_OPENABLE)
-      type = "application/octet-stream"
-      putExtra(Intent.EXTRA_TITLE, suggestedName)
-      addFlags(
-        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-      )
+    try {
+      val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "application/octet-stream"
+        putExtra(Intent.EXTRA_TITLE, suggestedName)
+        addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+      }
+      activity.startActivityForResult(intent, REQ_CREATE_DOCUMENT)
+    } catch (e: Exception) {
+      pendingPromise.compareAndSet(promise, null)
+      promise.reject("SAF_LAUNCH_ERROR", e.message ?: "无法启动系统文件创建器", e)
     }
-    activity.startActivityForResult(intent, REQ_CREATE_DOCUMENT)
   }
 
   @ReactMethod
   fun readDocumentBase64(uriString: String, promise: Promise) {
-    try {
-      val uri = Uri.parse(uriString)
-      val bytes = reactContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: throw IllegalStateException("无法打开 SAF 输入流")
-      promise.resolve(Base64.encodeToString(bytes, Base64.NO_WRAP))
-    } catch (e: SecurityException) {
-      promise.reject("SAF_PERMISSION_REVOKED", "文件访问权限已被系统撤销，请重新选择文件", e)
-    } catch (e: Exception) {
-      promise.reject("SAF_READ_ERROR", e.message, e)
+    scope.launch {
+      try {
+        val uri = assertContentUri(uriString)
+        // 先检查声明大小，超限时提前拒绝
+        reactContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst() && !cursor.isNull(0)) {
+            val declaredSize = cursor.getLong(0)
+            if (declaredSize > MAX_FILE_BYTES) {
+              throw IllegalStateException("所选文件体积超过 64 MiB 安全上限")
+            }
+          }
+        }
+        val bytes = reactContext.contentResolver.openInputStream(uri)?.use { readBoundedStream(it) }
+          ?: throw IllegalStateException("无法打开 SAF 输入流")
+        promise.resolve(Base64.encodeToString(bytes, Base64.NO_WRAP))
+      } catch (e: SecurityException) {
+        promise.reject("SAF_PERMISSION_REVOKED", "文件访问权限已被系统撤销，请重新选择文件", e)
+      } catch (oom: OutOfMemoryError) {
+        promise.reject("SAF_READ_OOM", "文件过大，内存不足", oom)
+      } catch (e: Exception) {
+        promise.reject("SAF_READ_ERROR", e.message, e)
+      }
     }
   }
 
   @ReactMethod
   fun writeDocumentBase64(uriString: String, dataB64: String, promise: Promise) {
-    try {
-      val uri = Uri.parse(uriString)
-      val bytes = Base64.decode(dataB64, Base64.NO_WRAP)
-      reactContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-        out.write(bytes)
-        out.flush()
-      } ?: throw IllegalStateException("无法打开 SAF 输出流")
-      promise.resolve(true)
-    } catch (e: SecurityException) {
-      promise.reject("SAF_PERMISSION_REVOKED", "缺少该文件的写入权限，请重新授权", e)
-    } catch (e: Exception) {
-      promise.reject("SAF_WRITE_ERROR", e.message, e)
+    scope.launch {
+      try {
+        val uri = assertContentUri(uriString)
+        val bytes = Base64.decode(dataB64, Base64.NO_WRAP)
+        require(bytes.size <= MAX_FILE_BYTES) { "待写入文件超过 64 MiB 安全上限" }
+
+        // 写前保留旧文件私有备份，防止截断写盘中途异常造成原库损毁
+        backupSafDocumentBeforeWrite(uri)
+
+        var wrote = false
+        try {
+          reactContext.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
+            FileOutputStream(pfd.fileDescriptor).use { fos ->
+              fos.channel.truncate(0)
+              fos.write(bytes)
+              fos.flush()
+              try {
+                fos.fd.sync()
+              } catch (_: Exception) {
+                // 部分云盘 Provider 不支持 sync
+              }
+            }
+            wrote = true
+          }
+        } catch (_: Exception) {
+          // 部分 SAF Provider 仅支持 openOutputStream("wt") / "w"
+        }
+
+        if (!wrote) {
+          val stream = try {
+            reactContext.contentResolver.openOutputStream(uri, "wt")
+          } catch (_: Exception) {
+            reactContext.contentResolver.openOutputStream(uri, "w")
+          } ?: throw IllegalStateException("无法打开 SAF 输出流")
+          stream.use { out ->
+            out.write(bytes)
+            out.flush()
+          }
+        }
+        promise.resolve(true)
+      } catch (e: SecurityException) {
+        promise.reject("SAF_PERMISSION_REVOKED", "缺少该文件的写入权限，请重新授权", e)
+      } catch (oom: OutOfMemoryError) {
+        promise.reject("SAF_WRITE_OOM", "文件过大，内存不足", oom)
+      } catch (e: Exception) {
+        promise.reject("SAF_WRITE_ERROR", e.message, e)
+      }
     }
   }
 
   @ReactMethod
   fun readPrivateFileBase64(relativePath: String, promise: Promise) {
-    try {
-      val file = resolveSafePrivateFile(relativePath)
-      if (!file.exists()) {
-        promise.resolve(null)
-        return
+    scope.launch {
+      try {
+        val file = resolveSafePrivateFile(relativePath)
+        if (!file.exists()) {
+          promise.resolve(null)
+          return@launch
+        }
+        require(file.length() <= MAX_FILE_BYTES) { "私密文件体积超出 64 MiB 安全上限" }
+        promise.resolve(Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+      } catch (e: Exception) {
+        promise.reject("PRIVATE_READ_ERROR", e.message, e)
       }
-      promise.resolve(Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
-    } catch (e: Exception) {
-      promise.reject("PRIVATE_READ_ERROR", e.message, e)
     }
   }
 
   @ReactMethod
   fun writePrivateFileBase64(relativePath: String, dataB64: String, promise: Promise) {
-    try {
-      val file = resolveSafePrivateFile(relativePath)
-      file.parentFile?.mkdirs()
-      val tmp = File(file.parentFile, "${file.name}.tmp")
-      tmp.writeBytes(Base64.decode(dataB64, Base64.NO_WRAP))
-      if (!tmp.renameTo(file)) {
-        tmp.copyTo(file, overwrite = true)
-        tmp.delete()
+    scope.launch {
+      try {
+        val file = resolveSafePrivateFile(relativePath)
+        val bytes = Base64.decode(dataB64, Base64.NO_WRAP)
+        require(bytes.size <= MAX_FILE_BYTES) { "待写入私密文件体积超出 64 MiB 安全上限" }
+        writeAtomicPrivateBytes(file, bytes)
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.reject("PRIVATE_WRITE_ERROR", e.message, e)
       }
-      promise.resolve(true)
-    } catch (e: Exception) {
-      promise.reject("PRIVATE_WRITE_ERROR", e.message, e)
     }
   }
 
   @ReactMethod
   fun deletePrivateFile(relativePath: String, promise: Promise) {
-    try {
-      val file = resolveSafePrivateFile(relativePath)
-      if (file.exists()) file.delete()
-      promise.resolve(true)
-    } catch (e: Exception) {
-      promise.reject("PRIVATE_DELETE_ERROR", e.message, e)
+    scope.launch {
+      try {
+        val file = resolveSafePrivateFile(relativePath)
+        if (file.exists()) file.delete()
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.reject("PRIVATE_DELETE_ERROR", e.message, e)
+      }
     }
   }
 
   @ReactMethod
   fun setSecureScreen(enabled: Boolean, promise: Promise) {
-    val activity = reactContext.currentActivity
-    if (activity == null) {
-      promise.resolve(false)
-      return
-    }
-    activity.runOnUiThread {
-      if (enabled) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      } else {
-        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      }
-      promise.resolve(true)
-    }
+    MainApplication.setSecureScreenEnabled(enabled)
+    promise.resolve(true)
   }
 
   /**
-   * 同步返回系统状态栏、刘海/挖孔（DisplayCutout）与手势导航栏安全区（单位 dp）。
-   * 解决国产定制 ROM 或首帧渲染时安全区为 0 导致顶部内容越过系统状态栏的问题。
+   * 同步返回系统单调时钟（毫秒），防系统墙钟回拨绕过自动锁定超时。
    */
+  @ReactMethod(isBlockingSynchronousMethod = true)
+  fun getElapsedRealtimeMsSync(): Double {
+    return SystemClock.elapsedRealtime().toDouble()
+  }
+
   @ReactMethod(isBlockingSynchronousMethod = true)
   fun getSystemInsetsSync(): WritableMap {
     val density = reactContext.resources.displayMetrics.density.coerceAtLeast(1f)
@@ -299,7 +476,6 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
       }
     }
 
-    // 兜底：若窗口尚未完成首次布局导致 topPx 为 0，读取系统 status_bar_height 资源
     if (topPx <= 0) {
       val resId = reactContext.resources.getIdentifier("status_bar_height", "dimen", "android")
       if (resId > 0) {
@@ -327,39 +503,52 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
 
   @ReactMethod
   fun copySensitiveToClipboard(text: String, label: String, clearAfterMs: Int, promise: Promise) {
-    try {
-      val clipboard = reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val clip = ClipData.newPlainText(label, text)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        clip.description.extras = PersistableBundle().apply {
-          putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+    mainHandler.post {
+      try {
+        val clipboard = reactContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        if (!clipListenerRegistered) {
+          clipboard.addPrimaryClipChangedListener(clipChangedListener)
+          clipListenerRegistered = true
         }
-      }
-      clipboard.setPrimaryClip(clip)
 
-      clipboardClearRunnable?.let { mainHandler.removeCallbacks(it) }
-      if (clearAfterMs > 0) {
-        val snapshot = text
-        val task = Runnable {
-          try {
-            val current = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-            if (current == snapshot) {
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                clipboard.clearPrimaryClip()
-              } else {
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-              }
-            }
-          } catch (_: Exception) {
-            // 后台清理失败时安全忽略
+        val clip = ClipData.newPlainText(label, text)
+        clip.description.extras = PersistableBundle().apply {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+          } else {
+            // Android 12 及 Gboard 兼容键名
+            putBoolean(EXTRA_IS_SENSITIVE_COMPAT, true)
           }
         }
-        clipboardClearRunnable = task
-        mainHandler.postDelayed(task, clearAfterMs.toLong())
+        clipboard.setPrimaryClip(clip)
+        // setPrimaryClip 触发一次异步监听事件，用当前代次 + 1 作为基准（不持有明文密码快照！）
+        val expectedGen = clipboardGeneration.incrementAndGet()
+
+        clipboardClearRunnable?.let { mainHandler.removeCallbacks(it) }
+        clipboardClearRunnable = null
+
+        if (clearAfterMs > 0) {
+          val task = Runnable {
+            // 仅当期间用户未复制过其他内容（代次未进一步增长）时直接清空，绕开 Android 10+ 后台禁读限制
+            if (clipboardGeneration.get() <= expectedGen + 1L) {
+              try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                  clipboard.clearPrimaryClip()
+                } else {
+                  clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+              } catch (_: Exception) {
+                // 忽略清理异常
+              }
+            }
+          }
+          clipboardClearRunnable = task
+          mainHandler.postDelayed(task, clearAfterMs.toLong())
+        }
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.reject("CLIPBOARD_ERROR", e.message, e)
       }
-      promise.resolve(true)
-    } catch (e: Exception) {
-      promise.reject("CLIPBOARD_ERROR", e.message, e)
     }
   }
 
@@ -393,6 +582,12 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
     } catch (e: Exception) {
       promise.reject("AUTOFILL_SETTINGS_ERROR", e.message, e)
     }
+  }
+
+  @ReactMethod
+  fun configureAutofillAutoLock(timeoutMs: Int, promise: Promise) {
+    AutofillSessionStore.configureAutoLock(timeoutMs.toLong())
+    promise.resolve(true)
   }
 
   @ReactMethod

@@ -41,6 +41,7 @@ export function SourceSetupScreen({
     addLocalSafVault,
     createNewLocalVault,
     browseWebDavDirectory,
+    runWithAutoLockSuspended,
     showToast,
   } = useVaultCoordinator();
 
@@ -118,7 +119,7 @@ export function SourceSetupScreen({
       return;
     }
     try {
-      const doc = await native.pickDocument();
+      const doc = await runWithAutoLockSuspended(() => native.pickDocument());
       setLocalVaultUri(doc.uri);
       setLocalVaultName(doc.displayName);
       if (!vaultName.trim()) {
@@ -137,7 +138,7 @@ export function SourceSetupScreen({
       return;
     }
     try {
-      const doc = await native.pickDocument();
+      const doc = await runWithAutoLockSuspended(() => native.pickDocument());
       setLocalKeyUri(doc.uri);
       setLocalKeyName(doc.displayName);
       setKeyMode('local-saf');
@@ -152,7 +153,9 @@ export function SourceSetupScreen({
     const bytes = generateKeyFileV2(crypto);
     if (native) {
       try {
-        const doc = await native.createDocument(`${vaultName.trim() || 'zerovault'}.keyx`);
+        const doc = await runWithAutoLockSuspended(() =>
+          native.createDocument(`${vaultName.trim() || 'zerovault'}.keyx`),
+        );
         await native.writeDocumentBase64(doc.uri, toBase64(bytes));
         setGeneratedKeyBytes(bytes);
         setGeneratedKeyUri(doc.uri);
@@ -173,13 +176,20 @@ export function SourceSetupScreen({
       return { kind: 'local-saf', uri: localKeyUri, displayName: localKeyName || 'keyfile' };
     }
     if (keyMode === 'webdav' && remoteKeyUrl.trim().length > 8) {
-      const name = decodeURIComponent(remoteKeyUrl.trim().split('/').pop() || 'remote.keyx');
+      const rawSeg = remoteKeyUrl.trim().split('/').pop() || 'remote.keyx';
+      let name = rawSeg;
+      try {
+        name = decodeURIComponent(rawSeg);
+      } catch {
+        // 保留原始片段名
+      }
+      const sameAuth = tab === 'webdav' && remoteKeySameAuth;
       return {
         kind: 'webdav',
         url: remoteKeyUrl.trim(),
         displayName: name,
-        useSameAuthAsVault: remoteKeySameAuth,
-        username: remoteKeySameAuth ? undefined : remoteKeyUser.trim(),
+        useSameAuthAsVault: sameAuth,
+        username: sameAuth ? undefined : remoteKeyUser.trim(),
         allowInsecureHttp: allowHttp,
       };
     }
@@ -214,6 +224,8 @@ export function SourceSetupScreen({
           safUri: localVaultUri,
           fileName: localVaultName,
           keyFileSource: buildKeyFileConfig(),
+          remoteKeyWebdavPassword: keyMode === 'webdav' ? remoteKeyPass || undefined : undefined,
+          cacheRemoteKeySecrets: cacheSecrets,
         });
         onClose();
         return;
@@ -230,7 +242,7 @@ export function SourceSetupScreen({
       let targetUri = '';
       let targetName = `${vaultName.trim() || 'ZeroVault'}.kdbx`;
       if (native) {
-        const createdDoc = await native.createDocument(targetName);
+        const createdDoc = await runWithAutoLockSuspended(() => native.createDocument(targetName));
         targetUri = createdDoc.uri;
         targetName = createdDoc.displayName;
       }
@@ -337,6 +349,7 @@ export function SourceSetupScreen({
                 />
                 <SwitchRow
                   label="硬件加密缓存凭据与远程密钥"
+                  note="启用生物识别后走强生物封包；未启用时受设备锁屏硬件密钥保护"
                   value={cacheSecrets}
                   onValueChange={setCacheSecrets}
                   topDivider

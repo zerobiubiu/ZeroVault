@@ -14,3 +14,4 @@ export { createRuntimeCryptoProvider } from './crypto-native';
 export { computeTotp, decodeBase32, encodeBase32, extractTotpFromFields, parseOtpAuthUri } from './totp';
 export { createVault, loadVault, loadVaultWithEmptyPasswordProbe } from './vault';
 export { decodeUtf8, encodeUtf8, fromBase64, fromHex, toBase64, toHex, wipeBytes } from './binary';
+export { parseSafeXml } from './xml';

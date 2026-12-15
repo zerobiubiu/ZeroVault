@@ -119,18 +119,23 @@ export function parseVariantDictionary(bytes: Uint8Array): Map<string, VariantEn
     const dv = new DataView(valBytes.buffer, valBytes.byteOffset, valBytes.byteLength);
     switch (type) {
       case 0x04:
+        if (valBytes.length !== 4) throw new VaultError('INVALID_FILE', `VariantDictionary uint32 字段 ${name} 长度无效。`);
         map.set(name, { type: 0x04, value: dv.getUint32(0, true) });
         break;
       case 0x05:
+        if (valBytes.length !== 8) throw new VaultError('INVALID_FILE', `VariantDictionary uint64 字段 ${name} 长度无效。`);
         map.set(name, { type: 0x05, value: dv.getBigUint64(0, true) });
         break;
       case 0x08:
+        if (valBytes.length !== 1) throw new VaultError('INVALID_FILE', `VariantDictionary bool 字段 ${name} 长度无效。`);
         map.set(name, { type: 0x08, value: valBytes[0] !== 0 });
         break;
       case 0x0c:
+        if (valBytes.length !== 4) throw new VaultError('INVALID_FILE', `VariantDictionary int32 字段 ${name} 长度无效。`);
         map.set(name, { type: 0x0c, value: dv.getInt32(0, true) });
         break;
       case 0x0d:
+        if (valBytes.length !== 8) throw new VaultError('INVALID_FILE', `VariantDictionary int64 字段 ${name} 长度无效。`);
         map.set(name, { type: 0x0d, value: dv.getBigInt64(0, true) });
         break;
       case 0x18:
@@ -269,6 +274,7 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
         cipher = cipherFromUuid(fieldData);
         break;
       case OuterHeaderField.COMPRESSION_FLAGS: {
+        if (fieldData.length !== 4) throw new VaultError('INVALID_FILE', 'COMPRESSION_FLAGS 长度必须为 4 字节。');
         const flag = dv.getUint32(0, true);
         if (flag === 0) compression = 'none';
         else if (flag === 1) compression = 'gzip';
@@ -282,6 +288,7 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
         transformSeed = fieldData;
         break;
       case OuterHeaderField.TRANSFORM_ROUNDS:
+        if (fieldData.length !== 8) throw new VaultError('INVALID_FILE', 'TRANSFORM_ROUNDS 长度必须为 8 字节。');
         transformRounds = dv.getBigUint64(0, true);
         break;
       case OuterHeaderField.ENCRYPTION_IV:
@@ -294,6 +301,7 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
         streamStartBytes = fieldData;
         break;
       case OuterHeaderField.INNER_RANDOM_STREAM_ID:
+        if (fieldData.length !== 4) throw new VaultError('INVALID_FILE', 'INNER_RANDOM_STREAM_ID 长度必须为 4 字节。');
         innerStreamCipher3 = innerStreamFromId(dv.getUint32(0, true));
         break;
       case OuterHeaderField.KDF_PARAMETERS:
@@ -310,6 +318,13 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
 
   if (!cipher || !masterSeed || !encryptionIv) {
     throw new VaultError('INVALID_FILE', 'KDBX 外层头缺少必要加密字段（CIPHER / MASTER_SEED / IV）。');
+  }
+  if (masterSeed.length !== 32) {
+    throw new VaultError('INVALID_FILE', `MASTER_SEED 长度必须为 32 字节，实际为 ${masterSeed.length} 字节。`);
+  }
+  const expectedIvLen = cipher === 'chacha20' ? 12 : 16;
+  if (encryptionIv.length !== expectedIvLen) {
+    throw new VaultError('INVALID_FILE', `ENCRYPTION_IV 长度必须为 ${expectedIvLen} 字节，实际为 ${encryptionIv.length} 字节。`);
   }
 
   let kdf: KdbxKdfParams;
@@ -331,8 +346,15 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
       if (saltEntry?.type !== 0x42 || memEntry?.type !== 0x05 || iterEntry?.type !== 0x05 || parEntry?.type !== 0x04) {
         throw new VaultError('INVALID_FILE', 'Argon2 KDF 参数不完整。');
       }
+      if (saltEntry.value.length < 8 || memEntry.value < 8192n || iterEntry.value < 1n || parEntry.value < 1 || parEntry.value > 64) {
+        throw new VaultError('INVALID_FILE', 'Argon2 KDF 参数不合法（内存/迭代/并行度/盐值低于协议下界）。');
+      }
       if (memEntry.value > BigInt(KDBX_LIMITS.maxArgon2MemoryBytes) || iterEntry.value > KDBX_LIMITS.maxArgon2Iterations) {
         throw new VaultError('RESOURCE_LIMIT', 'Argon2 参数超出设备安全上限。');
+      }
+      const argonVer = verEntry?.type === 0x04 ? verEntry.value : 0x13;
+      if (argonVer !== 0x10 && argonVer !== 0x13) {
+        throw new VaultError('UNSUPPORTED_ALGORITHM', `不支持的 Argon2 版本号：0x${argonVer.toString(16)}`);
       }
       kdf = {
         type: constantTimeEqual(uuidEntry.value, KDF_UUID_ARGON2D) ? 'argon2d' : 'argon2id',
@@ -340,7 +362,7 @@ export function parseOuterHeader(fileBytes: Uint8Array): ParsedOuterHeader {
         memoryBytes: memEntry.value,
         iterations: iterEntry.value,
         parallelism: parEntry.value,
-        version: verEntry?.type === 0x04 ? verEntry.value : 0x13,
+        version: argonVer,
       };
     } else if (constantTimeEqual(uuidEntry.value, KDF_UUID_AES)) {
       const saltEntry = vd.get('S');
@@ -471,6 +493,7 @@ export function parseInnerHeader(bytes: Uint8Array): ParsedInnerHeader {
     }
     switch (id) {
       case InnerHeaderField.INNER_RANDOM_STREAM_ID: {
+        if (data.length !== 4) throw new VaultError('INVALID_FILE', '内层头 INNER_RANDOM_STREAM_ID 长度必须为 4 字节。');
         const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
         cipher = innerStreamFromId(dv.getUint32(0, true));
         break;
@@ -603,6 +626,7 @@ export function readHashedBlockStream(streamBytes: Uint8Array, crypto: CryptoPro
   const reader = new ByteReader(streamBytes);
   const blocks: Uint8Array[] = [];
   let expectedIndex = 0;
+  let totalBytes = 0;
 
   while (true) {
     if (expectedIndex > KDBX_LIMITS.maxBlocks) {
@@ -620,6 +644,10 @@ export function readHashedBlockStream(streamBytes: Uint8Array, crypto: CryptoPro
         throw new VaultError('INTEGRITY_FAILURE', 'KDBX 3.1 终止块哈希非零。');
       }
       break;
+    }
+    totalBytes += size;
+    if (totalBytes > KDBX_LIMITS.maxFileBytes) {
+      throw new VaultError('RESOURCE_LIMIT', 'KDBX 3.1 哈希块流总长度超过安全上限。');
     }
     const data = reader.readBytes(size);
     const actualHash = crypto.sha256(data);

@@ -192,6 +192,13 @@ export function fromBase64(input: string): Uint8Array {
   if (clean.length % 4 !== 0) {
     throw new VaultError('INVALID_FILE', 'Base64 编码长度无效。');
   }
+  const firstPad = clean.indexOf('=');
+  if (firstPad >= 0 && firstPad < clean.length - 2) {
+    throw new VaultError('INVALID_FILE', 'Base64 填充符位置非法。');
+  }
+  if (firstPad === clean.length - 2 && clean[clean.length - 1] !== '=') {
+    throw new VaultError('INVALID_FILE', 'Base64 填充符格式非法。');
+  }
   let padding = 0;
   if (clean.endsWith('==')) padding = 2;
   else if (clean.endsWith('=')) padding = 1;

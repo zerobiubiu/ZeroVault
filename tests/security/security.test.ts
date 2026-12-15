@@ -39,11 +39,18 @@ describe('密码生成器、强度评估与自动锁库', () => {
     expect(strong.score).toBeGreaterThanOrEqual(80);
   });
 
-  it('自动锁库超时判断符合预期', () => {
+  it('自动锁库超时判断符合预期且能抵御系统时钟回拨', () => {
     expect(shouldAutoLock(1000, 1001, 0)).toBe(true);
     expect(shouldAutoLock(1000, 50_000, 60_000)).toBe(false);
     expect(shouldAutoLock(1000, 61_000, 60_000)).toBe(true);
     expect(shouldAutoLock(1000, 999_999_999, -1)).toBe(false);
     expect(shouldAutoLock(null, 999_999, 0)).toBe(false);
+    // 时钟向前拨回时按安全失败原则立即锁库
+    expect(shouldAutoLock(50_000, 10_000, 60_000)).toBe(true);
+  });
+
+  it('生成器遇到 NaN 长度安全回退为合法默认值', () => {
+    expect(generatePassword({ length: Number.NaN, uppercase: true, lowercase: true, digits: true, symbols: false, excludeAmbiguous: true }, crypto)).toHaveLength(20);
+    expect(generatePin(Number.NaN, crypto)).toMatch(/^\d{6}$/);
   });
 });

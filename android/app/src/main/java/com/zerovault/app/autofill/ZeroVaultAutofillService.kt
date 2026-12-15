@@ -22,10 +22,10 @@ import androidx.annotation.RequiresApi
 import com.zerovault.app.R
 
 /**
- * ZeroVault Android 系统级自动填充服务（API 26+）。
- * - 已解锁：匹配当前应用包名或浏览器域名，返回可直接点击填充的凭据列表；
- * - 锁定态：提供系统级解锁引导项，点击后唤起 AutofillAuthActivity 完成生物识别/主密码解锁；
- * - 保存请求：记录待审核凭据供用户在 ZeroVault 主界面显式确认保存。
+ * ZeroVault Android 系统级自动填充服务（API 26+）：
+ * - 仅对通过包名 + 签名白名单校验的受信任浏览器采信 webDomain/webScheme；
+ * - 过滤不可见（蜜罐）输入框，隔离跨源 iframe 混合表单；
+ * - 响应 cancellationSignal；保存凭据时不裁剪密码首尾空格。
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class ZeroVaultAutofillService : AutofillService() {
@@ -33,10 +33,12 @@ class ZeroVaultAutofillService : AutofillService() {
   private data class ParsedForm(
     val packageName: String?,
     val webDomain: String?,
+    val webScheme: String?,
+    val crossOriginConflict: Boolean,
     val usernameIds: MutableList<AutofillId> = mutableListOf(),
     val passwordIds: MutableList<AutofillId> = mutableListOf(),
   ) {
-    fun hasFillableFields(): Boolean = usernameIds.isNotEmpty() || passwordIds.isNotEmpty()
+    fun hasFillableFields(): Boolean = !crossOriginConflict && (usernameIds.isNotEmpty() || passwordIds.isNotEmpty())
   }
 
   override fun onFillRequest(
@@ -44,6 +46,8 @@ class ZeroVaultAutofillService : AutofillService() {
     cancellationSignal: CancellationSignal,
     callback: FillCallback,
   ) {
+    if (cancellationSignal.isCanceled) return
+
     val latestContext = request.fillContexts.lastOrNull()
     val structure = latestContext?.structure
     if (structure == null) {
@@ -58,7 +62,9 @@ class ZeroVaultAutofillService : AutofillService() {
       return
     }
 
-    val form = parseStructure(structure, targetPkg)
+    val trustedBrowser = AutofillSecurityMatcher.isTrustedBrowser(this, targetPkg)
+    val form = parseStructure(structure, targetPkg, trustedBrowser, cancellationSignal)
+    if (cancellationSignal.isCanceled) return
     if (!form.hasFillableFields()) {
       callback.onSuccess(null)
       return
@@ -81,8 +87,9 @@ class ZeroVaultAutofillService : AutofillService() {
       return
     }
 
-    val matches = AutofillSessionStore.findMatches(form.packageName, form.webDomain)
+    val matches = AutofillSessionStore.findMatches(form.packageName, form.webDomain, form.webScheme)
     for (entry in matches) {
+      if (cancellationSignal.isCanceled) return
       val subtitle = if (entry.username.isNotBlank()) entry.username else entry.url
       val presentation = buildRowPresentation(entry.title.ifBlank { "ZeroVault 凭据" }, subtitle)
       val datasetBuilder = Dataset.Builder(presentation)
@@ -105,15 +112,19 @@ class ZeroVaultAutofillService : AutofillService() {
       }
     }
 
-    // 注册保存凭据监听：用户登录/注册新站点时可提交给 ZeroVault 审核保存
+    // 注册保存凭据监听：优先仅将密码框设为必填，账号框设为可选，避免单密码修改页无法触发保存
     val saveType = when {
       form.usernameIds.isNotEmpty() && form.passwordIds.isNotEmpty() ->
         SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
       form.passwordIds.isNotEmpty() -> SaveInfo.SAVE_DATA_TYPE_PASSWORD
       else -> 0
     }
-    if (saveType != 0 && allIds.isNotEmpty()) {
-      responseBuilder.setSaveInfo(SaveInfo.Builder(saveType, allIds).build())
+    if (saveType != 0 && form.passwordIds.isNotEmpty()) {
+      val saveBuilder = SaveInfo.Builder(saveType, form.passwordIds.toTypedArray())
+      if (form.usernameIds.isNotEmpty()) {
+        saveBuilder.setOptionalIds(form.usernameIds.toTypedArray())
+      }
+      responseBuilder.setSaveInfo(saveBuilder.build())
     }
 
     if (matches.isEmpty() && saveType == 0) {
@@ -130,8 +141,9 @@ class ZeroVaultAutofillService : AutofillService() {
       return
     }
     val targetPkg = structure.activityComponent?.packageName ?: "unknown"
-    val extracted = extractSubmittedCredentials(structure)
-    if (extracted.second.isBlank() && extracted.third.isBlank()) {
+    val trustedBrowser = AutofillSecurityMatcher.isTrustedBrowser(this, targetPkg)
+    val extracted = extractSubmittedCredentials(structure, trustedBrowser)
+    if (extracted.second.isBlank() && extracted.third.isEmpty()) {
       callback.onFailure("未发现有效账号或密码字段")
       return
     }
@@ -154,23 +166,46 @@ class ZeroVaultAutofillService : AutofillService() {
     }
   }
 
-  private fun parseStructure(structure: AssistStructure, packageName: String?): ParsedForm {
-    var domain: String? = null
+  private fun parseStructure(
+    structure: AssistStructure,
+    packageName: String?,
+    trustedBrowser: Boolean,
+    cancellationSignal: CancellationSignal,
+  ): ParsedForm {
+    val seenOrigins = linkedSetOf<Pair<String?, String>>()
     val usernameIds = mutableListOf<AutofillId>()
     val passwordIds = mutableListOf<AutofillId>()
 
-    fun traverse(node: AssistStructure.ViewNode) {
-      if (domain == null && !node.webDomain.isNullOrBlank()) {
-        domain = node.webDomain
+    fun traverse(
+      node: AssistStructure.ViewNode,
+      inheritedDomain: String?,
+      inheritedScheme: String?,
+      ancestorVisible: Boolean,
+    ) {
+      if (cancellationSignal.isCanceled) return
+      val isVisible = ancestorVisible && node.visibility == View.VISIBLE
+
+      val nodeDomain = if (trustedBrowser && !node.webDomain.isNullOrBlank()) {
+        node.webDomain?.trim()?.lowercase()
+      } else {
+        inheritedDomain
       }
+      val nodeScheme = if (trustedBrowser && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !node.webScheme.isNullOrBlank()) {
+        node.webScheme?.trim()?.lowercase()
+      } else {
+        inheritedScheme
+      }
+
       val autofillId = node.autofillId
-      if (autofillId != null && node.autofillType == View.AUTOFILL_TYPE_TEXT) {
+      // 严格过滤不可见视图，防范页面隐藏蜜罐字段套取自动填充凭据
+      if (isVisible && autofillId != null && node.autofillType == View.AUTOFILL_TYPE_TEXT) {
         val hints = node.autofillHints?.map { it.lowercase() }.orEmpty()
         val idEntry = node.idEntry?.lowercase() ?: ""
         val hintText = node.hint?.lowercase() ?: ""
         val inputType = node.inputType
         val isPasswordInput = isPasswordInputType(inputType)
 
+        var matched = false
         when {
           hints.any { it.contains("password") } ||
             isPasswordInput ||
@@ -179,6 +214,7 @@ class ZeroVaultAutofillService : AutofillService() {
             hintText.contains("密码") ||
             hintText.contains("password") -> {
             passwordIds.add(autofillId)
+            matched = true
           }
 
           hints.any { it.contains("username") || it.contains("email") } ||
@@ -191,51 +227,85 @@ class ZeroVaultAutofillService : AutofillService() {
             hintText.contains("邮箱") ||
             hintText.contains("email") -> {
             usernameIds.add(autofillId)
+            matched = true
           }
         }
+
+        if (matched && trustedBrowser && nodeDomain != null) {
+          seenOrigins.add(nodeScheme to nodeDomain)
+        }
       }
+
       for (i in 0 until node.childCount) {
-        traverse(node.getChildAt(i))
+        traverse(node.getChildAt(i), nodeDomain, nodeScheme, isVisible)
       }
     }
 
     for (i in 0 until structure.windowNodeCount) {
-      traverse(structure.getWindowNodeAt(i).rootViewNode)
+      traverse(structure.getWindowNodeAt(i).rootViewNode, null, null, true)
     }
-    return ParsedForm(packageName, domain, usernameIds, passwordIds)
+
+    // 若同一页面内可填充字段跨越多个不同 web origin（典型跨源 iframe 劫持），拒绝自动填充
+    val distinctDomains = seenOrigins.map { it.second }.toSet()
+    val crossOriginConflict = distinctDomains.size > 1
+    val primaryOrigin = seenOrigins.firstOrNull()
+
+    return ParsedForm(
+      packageName = packageName,
+      webDomain = if (crossOriginConflict) null else primaryOrigin?.second,
+      webScheme = if (crossOriginConflict) null else primaryOrigin?.first,
+      crossOriginConflict = crossOriginConflict,
+      usernameIds = usernameIds,
+      passwordIds = passwordIds,
+    )
   }
 
-  private fun extractSubmittedCredentials(structure: AssistStructure): Triple<String?, String, String> {
+  private fun extractSubmittedCredentials(
+    structure: AssistStructure,
+    trustedBrowser: Boolean,
+  ): Triple<String?, String, String> {
     var domain: String? = null
     var username = ""
     var password = ""
 
-    fun traverse(node: AssistStructure.ViewNode) {
-      if (domain == null && !node.webDomain.isNullOrBlank()) {
-        domain = node.webDomain
+    fun traverse(node: AssistStructure.ViewNode, inheritedDomain: String?, ancestorVisible: Boolean) {
+      val isVisible = ancestorVisible && node.visibility == View.VISIBLE
+      val currentDomain = if (trustedBrowser && !node.webDomain.isNullOrBlank()) {
+        node.webDomain?.trim()?.lowercase()
+      } else {
+        inheritedDomain
       }
-      val value = node.autofillValue?.takeIf { it.isText }?.textValue?.toString()?.trim()
-      if (!value.isNullOrEmpty()) {
+
+      val rawValue = node.autofillValue?.takeIf { it.isText }?.textValue?.toString()
+      if (isVisible && !rawValue.isNullOrEmpty()) {
         val hints = node.autofillHints?.map { it.lowercase() }.orEmpty()
         val idEntry = node.idEntry?.lowercase() ?: ""
         if (isPasswordInputType(node.inputType) || hints.any { it.contains("password") } || idEntry.contains("password")) {
-          if (password.isEmpty()) password = value
+          // 保留密码原样（绝不 .trim() 截断合法首尾空格）
+          if (password.isEmpty()) {
+            password = rawValue
+            if (domain == null && currentDomain != null) domain = currentDomain
+          }
         } else if (
           hints.any { it.contains("username") || it.contains("email") } ||
-          idEntry.contains("user") ||
+          idEntry.contains("username") ||
           idEntry.contains("email") ||
           idEntry.contains("login")
         ) {
-          if (username.isEmpty()) username = value
+          val trimmedUser = rawValue.trim()
+          if (username.isEmpty() && trimmedUser.isNotEmpty()) {
+            username = trimmedUser
+            if (domain == null && currentDomain != null) domain = currentDomain
+          }
         }
       }
       for (i in 0 until node.childCount) {
-        traverse(node.getChildAt(i))
+        traverse(node.getChildAt(i), currentDomain, isVisible)
       }
     }
 
     for (i in 0 until structure.windowNodeCount) {
-      traverse(structure.getWindowNodeAt(i).rootViewNode)
+      traverse(structure.getWindowNodeAt(i).rootViewNode, null, true)
     }
     return Triple(domain, username, password)
   }

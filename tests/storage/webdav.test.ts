@@ -103,4 +103,35 @@ describe('WebDAV 传输与安全边界', () => {
     );
     await expect(xxeClient.listDirectory('https://dav.example.com/dav/')).rejects.toThrow();
   });
+
+  it('PROPFIND 严格过滤跨源 href 与 404 propstat 属性', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>https://evil.attacker.example/steal.kdbx</d:href>
+    <d:propstat>
+      <d:prop><d:displayname>steal.kdbx</d:displayname></d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/dav/valid.kdbx</d:href>
+    <d:propstat>
+      <d:prop><d:getcontentlength>1024</d:getcontentlength></d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+    <d:propstat>
+      <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+      <d:status>HTTP/1.1 404 Not Found</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>`;
+
+    const client = new WebDavClient(async () => new Response(xml, { status: 207 }));
+    const items = await client.listDirectory('https://dav.example.com/dav/');
+    expect(items).toHaveLength(1);
+    expect(items[0].name).toBe('valid.kdbx');
+    expect(items[0].isDirectory).toBe(false);
+    expect(items[0].size).toBe(1024);
+  });
 });

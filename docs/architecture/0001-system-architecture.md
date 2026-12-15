@@ -47,7 +47,7 @@ ZeroVault 是面向 Android 平台的商业成熟标准 KeePass（`.kdbx`）密�
 | WebDAV 传输与防覆盖 | 默认强制 HTTPS（显式放行局域网配置除外）、拒绝跨源重定向、强 ETag `If-Match` 条件写入、SHA-256 内容版本对比 | `src/storage/webdav.ts`, `sync-engine.ts` | `src/storage/sync-engine.ts` | `tests/storage/webdav.test.ts`, `sync-engine.test.ts` |
 | 硬件密钥封包与生物识别 | StrongBox/TEE AES-256-GCM 密钥绑定 `BiometricPrompt` `CryptoObject`，新增生物特征自动失效 | `android/.../security/BiometricKeystoreModule.kt` | `src/native/bridge.ts` | Android 原生构建与设备验证 |
 | 密码生成与强度评估 | CSPRNG 无偏差生成、熵值计算、常见弱密码/模式识别 | `src/security/generator.ts` | 生成器与详情/编辑页 | `tests/security/security.test.ts` |
-| 视觉令牌与对比度 | 原始色阶 + 语义令牌双层结构，深浅色模式文本对比度 ≥ 4.5:1（大字 ≥ 3:1） | `design-tokens.json` → `src/theme/tokens.ts` | 全部 `src/app/` 组件 | `tools/verify-tokens.mts` |
+| 视觉令牌与对比度 | 原始色阶 + 语义令牌双层结构，深浅色模式文本对比度 ≥ 4.5:1（大字 ≥ 3:1） | `design-tokens.json` → `src/theme/tokens.ts` | 全部 `src/app/` 组件 | `tools/generate-and-verify-tokens.mts` |
 
 ---
 
@@ -81,5 +81,5 @@ flowchart TD
 | 2. 新增用例（如增加 WebDAV 远程密钥自定义 Header） | `src/storage` + `src/app/screens/SourceSetupScreen` | `webdav.ts`、`types.ts`、来源表单 | 无 | `tests/storage/` | 仅限于传输配置与表单 |
 | 3. 替换底层技术（如将 BouncyCastle Argon2 换成 Rust JNI） | `android/.../crypto` | `NativeCryptoModule.kt` 内部实现 | 无（TS 层 `CryptoProvider` 契约不变） | Android 原生测试 + `tests/kdbx/` | 接口隔离彻底 |
 | 4. 修改数据结构（如条目新增 Passkey 自定义属性展示） | `src/kdbx` + `src/app/screens/EntryDetailScreen` | `vault.ts`、`types.ts`、详情展示组件 | 无 | `tests/kdbx/` | XML 透传机制确保旧数据无损 |
-| 5. 修改 UI 交互与配色（如调整深色表面对比度） | `src/theme` | `design-tokens.json` → `tokens.ts` | 无（业务组件只引用语义令牌） | `tools/verify-tokens.mts` | 单点修改全应用生效 |
+| 5. 修改 UI 交互与配色（如调整深色表面对比度） | `src/theme` | `design-tokens.json` → `tokens.ts` | 无（业务组件只引用语义令牌） | `tools/generate-and-verify-tokens.mts` | 单点修改全应用生效 |
 | 6. 新增独立功能（如新增 Passphrase 自定义词表） | `src/security` | `generator.ts` + 生成器页选项 | 无 | `tests/security/security.test.ts` | 规则高内聚，无跨模块扩散 |

@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#0f151e"
+        android:textColor="?android:attr/textColorPrimary"
         android:textSize="15sp"
         android:textStyle="bold" />
 
@@ -25,6 +25,6 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#4d5c6f"
+        android:textColor="?android:attr/textColorSecondary"
         android:textSize="13sp" />
 </LinearLayout>

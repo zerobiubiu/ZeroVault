@@ -11,12 +11,12 @@ import {
   decodeUtf8,
   encodeUtf8,
   fromBase64,
+  parseSafeXml,
   toBase64,
   toHex,
   wipeBytes,
   type CryptoProvider,
 } from '../kdbx';
-import { parseSafeXml } from '../kdbx/xml';
 import { getNativeWebDav } from '../native';
 import {
   StorageError,
@@ -107,8 +107,14 @@ function resolveHrefAgainstBase(href: string, base: ParsedHttpUrl): { url: strin
   if (/^https?:\/\//i.test(clean)) {
     const match = clean.match(/^(https?):\/\/([^/?#]+)(\/[^?#]*)?/i);
     if (!match) return null;
+    const itemOrigin = `${match[1].toLowerCase()}://${match[2].toLowerCase()}`;
+    // 严格阻止跨源 PROPFIND href，防止用户点击目录项把 WebDAV Basic 凭据发送给第三方域
+    if (itemOrigin !== base.origin) return null;
     const pathname = match[3] || '/';
-    return { url: `${match[1].toLowerCase()}://${match[2].toLowerCase()}${pathname}`, pathname };
+    return { url: `${itemOrigin}${pathname}`, pathname };
+  }
+  if (clean.startsWith('//')) {
+    return null;
   }
   if (clean.startsWith('/')) {
     return { url: `${base.origin}${clean}`, pathname: clean };
@@ -224,6 +230,18 @@ export class WebDavClient {
     return this.parsePropfindResponse(xmlText, parseHttpUrlStrict(targetUrl, options.allowInsecureHttp));
   }
 
+  async headEtag(url: string, options: WebDavRequestOptions = {}): Promise<string | null> {
+    try {
+      const response = await this.send(url, 'HEAD', {}, undefined, undefined, options);
+      if (response.status >= 200 && response.status < 300) {
+        return parseEtagHeader(response.getHeader('etag'));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   async testConnection(url: string, options: WebDavRequestOptions = {}): Promise<{ ok: boolean; status: number }> {
     const response = await this.send(url, 'HEAD', {}, undefined, undefined, options);
     if (response.status === 401 || response.status === 403) {
@@ -234,7 +252,12 @@ export class WebDavClient {
 
   private parsePropfindResponse(xmlText: string, baseParsed: ParsedHttpUrl): WebDavDirectoryItem[] {
     const doc = parseSafeXml(xmlText);
-    const basePath = decodeURIComponent(baseParsed.pathname).replace(/\/+$/, '') || '/';
+    let basePath: string;
+    try {
+      basePath = decodeURIComponent(baseParsed.pathname).replace(/\/+$/, '') || '/';
+    } catch {
+      basePath = baseParsed.pathname.replace(/\/+$/, '') || '/';
+    }
     const items: WebDavDirectoryItem[] = [];
 
     const allNodes = doc.getElementsByTagName('*');
@@ -250,18 +273,52 @@ export class WebDavClient {
       let etag: string | null = null;
       let lastModified: string | null = null;
 
-      const descendants = node.getElementsByTagName('*');
-      for (let j = 0; j < descendants.length; j++) {
-        const el = descendants[j];
+      // 优先读取 <href> 和 HTTP 2xx 的 <propstat> 区块，忽略 404 propstat 中的空占位属性
+      const children = node.childNodes;
+      const validPropContainers: Array<typeof node> = [];
+      for (let c = 0; c < children.length; c++) {
+        const ch = children[c];
+        if (ch.nodeType !== 1) continue;
+        const el = ch as unknown as typeof node;
         const tag = el.localName || el.tagName.split(':').pop();
-        if (tag === 'href' && !href) href = (el.textContent ?? '').trim();
-        else if (tag === 'displayname' && !displayName) displayName = (el.textContent ?? '').trim();
-        else if (tag === 'collection') isDirectory = true;
-        else if (tag === 'getcontentlength') {
-          const parsedSize = Number.parseInt((el.textContent ?? '').trim(), 10);
-          if (Number.isFinite(parsedSize)) size = parsedSize;
-        } else if (tag === 'getetag') etag = parseEtagHeader(el.textContent);
-        else if (tag === 'getlastmodified') lastModified = (el.textContent ?? '').trim() || null;
+        if (tag === 'href' && !href) {
+          href = (el.textContent ?? '').trim();
+        } else if (tag === 'propstat') {
+          let statusText = '';
+          const pChildren = el.childNodes;
+          for (let p = 0; p < pChildren.length; p++) {
+            const pch = pChildren[p];
+            if (pch.nodeType !== 1) continue;
+            const pel = pch as unknown as typeof node;
+            const ptag = pel.localName || pel.tagName.split(':').pop();
+            if (ptag === 'status') {
+              statusText = (pel.textContent ?? '').trim();
+            }
+          }
+          // 若未提供 status 或状态码为 2xx，视为有效属性段
+          if (!statusText || /\s2\d\d(?:\s|$)/.test(statusText)) {
+            validPropContainers.push(el);
+          }
+        }
+      }
+
+      const containers = validPropContainers.length > 0 ? validPropContainers : [node];
+      for (const container of containers) {
+        const descendants = container.getElementsByTagName('*');
+        for (let j = 0; j < descendants.length; j++) {
+          const el = descendants[j];
+          const tag = el.localName || el.tagName.split(':').pop();
+          if (tag === 'href' && !href) href = (el.textContent ?? '').trim();
+          else if (tag === 'displayname' && !displayName) displayName = (el.textContent ?? '').trim();
+          else if (tag === 'collection') isDirectory = true;
+          else if (tag === 'getcontentlength' && size === null) {
+            const parsedSize = Number.parseInt((el.textContent ?? '').trim(), 10);
+            if (Number.isFinite(parsedSize)) size = parsedSize;
+          } else if (tag === 'getetag' && etag === null) etag = parseEtagHeader(el.textContent);
+          else if (tag === 'getlastmodified' && lastModified === null) {
+            lastModified = (el.textContent ?? '').trim() || null;
+          }
+        }
       }
 
       if (!href) continue;
@@ -317,14 +374,29 @@ export class WebDavClient {
       let wrapped: RawHttpResponse;
 
       if (nativeDav) {
-        const res = await nativeDav.request(
-          parsedUrl.href,
-          method,
-          reqHeaders,
-          body !== undefined ? toBase64(body) : null,
-          contentType ?? null,
-          timeoutMs,
-        );
+        if (options.signal?.aborted) {
+          throw new StorageError('network', 'WebDAV 请求已取消。');
+        }
+        const requestId = `dav_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const onAbort = () => {
+          nativeDav.cancelRequest?.(requestId);
+        };
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        let res;
+        try {
+          res = await nativeDav.request(
+            parsedUrl.href,
+            method,
+            reqHeaders,
+            body !== undefined ? toBase64(body) : null,
+            contentType ?? null,
+            timeoutMs,
+            Boolean(options.allowInsecureHttp),
+            requestId,
+          );
+        } finally {
+          options.signal?.removeEventListener('abort', onAbort);
+        }
         const bodyBytes = res.bodyB64 ? fromBase64(res.bodyB64) : new Uint8Array(0);
         wrapped = {
           status: res.status,

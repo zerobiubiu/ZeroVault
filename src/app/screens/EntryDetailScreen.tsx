@@ -18,6 +18,20 @@ import { StrengthMeter } from '../components/StrengthMeter';
 import { TotpCard } from '../components/TotpCard';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
+const TOTP_INTERNAL_KEYS = new Set([
+  'otp',
+  'TOTP',
+  'TimeOtp-Secret-Base32',
+  'TimeOtp-Secret-Hex',
+  'TimeOtp-Secret-Base64',
+  'TimeOtp-Secret-UTF8',
+  'TimeOtp-Length',
+  'TimeOtp-Period',
+  'TimeOtp-Algorithm',
+  'TOTP Seed',
+  'TOTP Settings',
+]);
+
 export function EntryDetailScreen({
   entryId,
   onBack,
@@ -30,6 +44,8 @@ export function EntryDetailScreen({
   const { colors, spacing, fontSize, fontWeight } = useTheme();
   const insets = useSafeInsets();
   const {
+    vaultRevision,
+    vaultMeta,
     getEntryDetail,
     readEntryField,
     readEntryTotp,
@@ -43,14 +59,18 @@ export function EntryDetailScreen({
   const [revealedCustomKeys, setRevealedCustomKeys] = useState<Record<string, boolean>>({});
 
   const detail = useMemo(() => {
+    void vaultRevision;
     try {
       return getEntryDetail(entryId);
     } catch {
       return null;
     }
-  }, [entryId, getEntryDetail]);
+  }, [entryId, getEntryDetail, vaultRevision]);
 
-  const totpConfig = useMemo(() => readEntryTotp(entryId), [entryId, readEntryTotp]);
+  const totpConfig = useMemo(() => {
+    void vaultRevision;
+    return readEntryTotp(entryId);
+  }, [entryId, readEntryTotp, vaultRevision]);
 
   useEffect(() => {
     if (!passwordRevealed) return;
@@ -72,7 +92,14 @@ export function EntryDetailScreen({
     );
   }
 
-  const currentPassword = detail.hasPassword ? readEntryField(detail.id, 'Password') : '';
+  const willPermanentDelete = detail.recycled || vaultMeta?.recycleBinEnabled === false;
+
+  const handleCopyPassword = () => {
+    const pwd = readEntryField(detail.id, 'Password');
+    copySensitive(pwd, '密码');
+  };
+
+  const revealedPassword = detail.hasPassword && passwordRevealed ? readEntryField(detail.id, 'Password') : '';
 
   const handleOpenUrl = async () => {
     if (!detail.url) return;
@@ -85,10 +112,12 @@ export function EntryDetailScreen({
   };
 
   const handleDelete = () => {
-    const permanent = detail.recycled;
+    const permanent = willPermanentDelete;
     Alert.alert(
       permanent ? '永久删除' : '移入回收站',
-      permanent ? `永久删除「${detail.title}」后无法恢复。` : `将「${detail.title}」移入回收站。`,
+      permanent
+        ? `永久删除「${detail.title}」后无法恢复${!detail.recycled ? '（当前密码库已禁用回收站）' : ''}。`
+        : `将「${detail.title}」移入回收站。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -185,7 +214,7 @@ export function EntryDetailScreen({
                         {passwordRevealed ? '隐藏' : '显示'}
                       </Text>
                     </Pressable>
-                    <Pressable onPress={() => copySensitive(currentPassword, '密码')} hitSlop={8}>
+                    <Pressable onPress={handleCopyPassword} hitSlop={8}>
                       <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
                         复制
                       </Text>
@@ -204,12 +233,12 @@ export function EntryDetailScreen({
                   letterSpacing: passwordRevealed ? 0.5 : 2,
                 }}
               >
-                {!detail.hasPassword ? '—' : passwordRevealed ? currentPassword : '••••••••••••••••'}
+                {!detail.hasPassword ? '—' : passwordRevealed ? revealedPassword : '••••••••••••••••'}
               </Text>
 
-              {detail.hasPassword ? (
+              {detail.hasPassword && passwordRevealed ? (
                 <View style={{ marginTop: 10 }}>
-                  <StrengthMeter password={currentPassword} />
+                  <StrengthMeter password={revealedPassword} />
                 </View>
               ) : null}
             </View>
@@ -226,14 +255,19 @@ export function EntryDetailScreen({
             </SurfaceCard>
           ) : null}
 
-          {detail.customFields.filter((f) => f.key !== 'otp').length > 0 ? (
+          {detail.customFields.filter((f) => !TOTP_INTERNAL_KEYS.has(f.key)).length > 0 ? (
             <SurfaceCard>
               <SectionHeader title="自定义字段" />
               {detail.customFields
-                .filter((f) => f.key !== 'otp')
+                .filter((f) => !TOTP_INTERNAL_KEYS.has(f.key))
                 .map((field) => {
                   const isShown = !field.protected || revealedCustomKeys[field.key];
-                  const fieldVal = field.protected ? readEntryField(detail.id, field.key) : (field.value ?? '');
+                  const fieldVal =
+                    field.protected && isShown
+                      ? readEntryField(detail.id, field.key)
+                      : !field.protected
+                        ? (field.value ?? '')
+                        : '';
                   return (
                     <View
                       key={field.key}
@@ -261,7 +295,13 @@ export function EntryDetailScreen({
                               </Text>
                             </Pressable>
                           ) : null}
-                          <Pressable onPress={() => copySensitive(fieldVal, field.key)} hitSlop={8}>
+                          <Pressable
+                            onPress={() => {
+                              const val = field.protected ? readEntryField(detail.id, field.key) : (field.value ?? '');
+                              copySensitive(val, field.key);
+                            }}
+                            hitSlop={8}
+                          >
                             <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
                               复制
                             </Text>
@@ -342,7 +382,7 @@ export function EntryDetailScreen({
               更新于 {detail.modifiedAt ? detail.modifiedAt.slice(0, 19).replace('T', ' ') : '—'}
             </Text>
             <Button
-              label={detail.recycled ? '永久删除' : '移入回收站'}
+              label={willPermanentDelete ? '永久删除' : '移入回收站'}
               variant="danger-ghost"
               onPress={handleDelete}
             />

@@ -106,10 +106,15 @@ jobs:
           ZEROVAULT_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ZEROVAULT_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ZEROVAULT_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SIGNED_MODE: ${{ steps.signing.outputs.signed_mode }}
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          if [ "$SIGNED_MODE" = "release" ]; then
+            ./gradlew :app:assembleRelease --no-daemon --console=plain
+          else
+            ./gradlew :app:assembleRelease -PzerovaultAllowDebugReleaseSign=true --no-daemon --console=plain
+          fi
 
       - name: Clean up temporary keystore
         if: always()

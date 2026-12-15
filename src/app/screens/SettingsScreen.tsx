@@ -17,6 +17,7 @@ import {
   SwitchRow,
 } from '../components/Primitives';
 import { ContentFrame, ScreenHeader, useSafeInsets } from '../components/SafeLayout';
+import { APP_VERSION } from '../version';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
 export function SettingsScreen({
@@ -97,6 +98,11 @@ export function SettingsScreen({
             <SectionHeader title="生物识别" right={<Badge label={bioBadge.label} tone={bioBadge.tone} />} />
             <SwitchRow
               label="指纹 / 面容解锁"
+              note={
+                activeProfile?.biometricEnabled
+                  ? '离线缓存的 WebDAV 凭据与远程密钥已绑定生物识别硬件封包'
+                  : '未启用时离线缓存依赖 Android 设备锁屏态硬件密钥保护'
+              }
               disabled={!biometricCapability.available || bioBusy || !activeProfile}
               value={Boolean(activeProfile?.biometricEnabled)}
               onValueChange={handleToggleBiometric}
@@ -282,7 +288,7 @@ export function SettingsScreen({
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: spacing['2'] }}>
             <BrandLogo size={24} />
-            <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>ZeroVault 0.1.3</Text>
+            <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>ZeroVault {APP_VERSION}</Text>
           </View>
         </ContentFrame>
       </ScrollView>

@@ -4,5 +4,6 @@ export {
   getNativeCrypto,
   getNativeStorage,
   getNativeWebDav,
+  isAndroidNativeHost,
   queryBiometricCapability,
 } from './bridge';

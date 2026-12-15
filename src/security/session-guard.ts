@@ -38,6 +38,19 @@ export const CLIPBOARD_CLEAR_OPTIONS: ReadonlyArray<{ label: string; value: numb
   { label: '不自动清除', value: 0 },
 ];
 
+export function getMonotonicNowMs(): number {
+  const native = getNativeStorage();
+  if (native && typeof native.getElapsedRealtimeMsSync === 'function') {
+    try {
+      const val = native.getElapsedRealtimeMsSync();
+      if (Number.isFinite(val) && val >= 0) return val;
+    } catch {
+      // 回退到 Date.now()
+    }
+  }
+  return Date.now();
+}
+
 export function shouldAutoLock(
   backgroundedAtMs: number | null,
   nowMs: number,
@@ -46,7 +59,15 @@ export function shouldAutoLock(
   if (backgroundedAtMs === null) return false;
   if (timeoutMs < 0) return false;
   if (timeoutMs === 0) return true;
+  // 防墙钟回拨绕过：若当前时间早于记录时间，按安全失败原则立即锁库
+  if (nowMs < backgroundedAtMs) return true;
   return nowMs - backgroundedAtMs >= timeoutMs;
+}
+
+export async function configureNativeAutofillAutoLock(timeoutMs: AutoLockTimeoutMs): Promise<void> {
+  const native = getNativeStorage();
+  if (!native || typeof native.configureAutofillAutoLock !== 'function') return;
+  await native.configureAutofillAutoLock(timeoutMs);
 }
 
 /**
