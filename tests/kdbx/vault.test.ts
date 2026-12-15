@@ -318,4 +318,59 @@ describe('KDBX 3.1 / 4.x 核心引擎端到端读写与完整性', () => {
     expect(reopened.format.kdf).toBe('argon2d');
     expect(reopened.readField(remoteOnly.id, 'Password')).toBe('rp1');
   });
+
+  it('硬件生物识别 KDF 缓存命中时跳过 Argon2（0 次 KDF 调用），盐变更或篡改时自动安全回退完整 KDF', async () => {
+    const v = createVault({ password: 'turbo-pass' }, FAST_KDBX4, crypto);
+    const e = v.upsertEntry({ title: '极速测试', username: 'u', password: 'secret-value', url: 'https://fast.test' });
+    const bytes = await v.serialize();
+
+    const firstOpen = await loadVault(bytes, { password: 'turbo-pass' }, crypto);
+    const kdfCache = firstOpen.exportBiometricKdfCache?.();
+    expect(kdfCache).not.toBeNull();
+    expect(kdfCache!.key.length).toBe(32);
+
+    // 计数包装 crypto，验证缓存命中时 argon2 调用次数严格为 0
+    let argon2Calls = 0;
+    const countedCrypto = {
+      ...crypto,
+      async argon2(params: Parameters<typeof crypto.argon2>[0]) {
+        argon2Calls += 1;
+        return crypto.argon2(params);
+      },
+    };
+
+    const turboOpen = await loadVault(
+      bytes,
+      { password: 'turbo-pass', precomputedTransformedKey: kdfCache! },
+      countedCrypto,
+    );
+    expect(argon2Calls).toBe(0);
+    expect(turboOpen.lastUnlockTiming?.kdfCacheHit).toBe(true);
+    expect(turboOpen.lastUnlockTiming?.kdfMs).toBe(0);
+    expect(turboOpen.readField(e.id, 'Password')).toBe('secret-value');
+
+    // 重新保存生成新 KDF Salt 后，旧缓存自动失配并无缝回退完整 KDF
+    const reserialized = await turboOpen.serialize();
+    argon2Calls = 0;
+    const afterResave = await loadVault(
+      reserialized,
+      { password: 'turbo-pass', precomputedTransformedKey: kdfCache! },
+      countedCrypto,
+    );
+    expect(argon2Calls).toBe(1);
+    expect(afterResave.lastUnlockTiming?.kdfCacheHit).toBe(false);
+    expect(afterResave.readField(e.id, 'Password')).toBe('secret-value');
+
+    // 即使缓存字节被篡改，也自动透明回退完整 KDF 成功解锁
+    argon2Calls = 0;
+    const badCache = { kdfFingerprint: kdfCache!.kdfFingerprint, key: new Uint8Array(32).fill(0x55) };
+    const recovered = await loadVault(
+      bytes,
+      { password: 'turbo-pass', precomputedTransformedKey: badCache },
+      countedCrypto,
+    );
+    expect(argon2Calls).toBe(1);
+    expect(recovered.lastUnlockTiming?.kdfCacheHit).toBe(false);
+    expect(recovered.readField(e.id, 'Password')).toBe('secret-value');
+  });
 });

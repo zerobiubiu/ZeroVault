@@ -6,6 +6,7 @@ import type {
   BiometricCapability,
   NativeBiometricBridge,
   NativeCryptoBridge,
+  NativeQrBridge,
   NativeStorageBridge,
   NativeWebDavBridge,
 } from './types';
@@ -15,6 +16,7 @@ interface NativeModulesMap {
   ZeroVaultBiometric?: NativeBiometricBridge;
   ZeroVaultStorage?: NativeStorageBridge;
   ZeroVaultWebDav?: NativeWebDavBridge;
+  ZeroVaultQr?: NativeQrBridge;
 }
 
 let cachedModules: NativeModulesMap | null = null;
@@ -56,6 +58,10 @@ export function getNativeStorage(): NativeStorageBridge | null {
 
 export function getNativeWebDav(): NativeWebDavBridge | null {
   return resolveNativeModules().ZeroVaultWebDav ?? null;
+}
+
+export function getNativeQr(): NativeQrBridge | null {
+  return resolveNativeModules().ZeroVaultQr ?? null;
 }
 
 export async function queryBiometricCapability(): Promise<BiometricCapability> {

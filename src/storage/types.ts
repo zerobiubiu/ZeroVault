@@ -91,6 +91,9 @@ export interface BiometricUnlockSecret {
   readonly keyFileB64?: string;
   readonly webdavPassword?: string;
   readonly remoteKeyWebdavPassword?: string;
+  /** 与 KDF 盐及参数绑定的派生键硬件缓存（仅存于 BiometricPrompt 硬件密文包内，盐变更时自动失效回退） */
+  readonly cachedKdfFingerprint?: string;
+  readonly cachedTransformedKeyB64?: string;
 }
 
 export type ConflictResolution =

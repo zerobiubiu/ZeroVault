@@ -1,6 +1,6 @@
 {
   "name": "zerovault",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "private": true,
   "description": "ZeroVault — 基于 KDBX 的商业级 Android 密码管理器（React Native + Kotlin 原生安全模块）",

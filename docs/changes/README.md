@@ -14,3 +14,8 @@
 | [0006-security-and-stability-hardening.md](0006-security-and-stability-hardening.md) | 已执行 | `0.1.4` | 全量 Critical/High/Medium 安全与稳定性修复（Autofill 防钓鱼与后台锁库、SAF 写前备份、剪贴板后台清除、KDBX O(N) 优化与偏好持久化） |
 | [0007-kdbx-merge-full-features-generator.md](0007-kdbx-merge-full-features-generator.md) | 已执行 | `0.2.0` | 条目级智能合并、主密码与 KDF 参数在线调整、分组/附件/历史闭环、Steam TOTP/字段引用及 1,296 词高熵生成器 |
 | [0008-ndk-argon2-inline-autofill-r8-ci.md](0008-ndk-argon2-inline-autofill-r8-ci.md) | 已执行 | `0.3.0` | 原生 NDK C/JNI 多线程 libargon2、Android 11+ Inline Autofill 与认证回填、R8 混淆压缩及 CI 原生测试门禁 |
+| [0009-fix-biometric-keystore-illegal-block-size.md](0009-fix-biometric-keystore-illegal-block-size.md) | 已执行 | `0.3.1` | 修复 Keystore 生物识别认证前调用 `updateAAD` 触发 `IllegalBlockSizeException` 及设备密钥 OEM 兼容回退 |
+| [0010-webdav-instant-unlock-and-background-sync.md](0010-webdav-instant-unlock-and-background-sync.md) | 已执行 | `0.3.1` | WebDAV 解锁页提前预拉取、本地缓存秒开、远程密钥缓存优先、`HEAD` ETag 预检与后台热刷新同步 |
+| [0011-2fa-qr-import-and-multi-encoding.md](0011-2fa-qr-import-and-multi-encoding.md) | 已执行 | `0.3.1` | 离线 CameraX+ZXing 扫码与相册识图、Base32/32位Hex/Base64/UTF-8 与 Google Authenticator 迁移码解析及实时预览 |
+| [0012-kdbx-unlock-performance-neon-native-pipeline-biometric-kdf-cache.md](0012-kdbx-unlock-performance-neon-native-pipeline-biometric-kdf-cache.md) | 已执行 | `0.3.1` | ARMv8 NEON Argon2 持久化线程池、KDBX 4.x 原生 HMAC/解密/Gzip/UTF-8 管线、StrongBox 0ms KDF 硬件缓存与单遍摘要扫描 |
+| [0013-zero-copy-native-kdbx-cache-and-autofill-on-unlock.md](0013-zero-copy-native-kdbx-cache-and-autofill-on-unlock.md) | 已执行 | `0.3.1` | 原生零拷贝直读私有缓存与硬件 SHA-256（消灭整库 Base64 往返）、单遍 O(N) 延迟 Autofill 同步与 40ms 快速唤起 |

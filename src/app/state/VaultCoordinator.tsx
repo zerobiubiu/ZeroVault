@@ -15,6 +15,7 @@ import {
   toBase64,
   wipeBytes,
   type CryptoProvider,
+  type PrecomputedTransformedKey,
   type TotpConfig,
   type VaultCreateOptions,
   type VaultCredentials,
@@ -28,6 +29,7 @@ import {
   type VaultGroupInput,
   type VaultHistoryDetail,
   type VaultModel,
+  type VaultUnlockTiming,
 } from '../../kdbx';
 import {
   getNativeStorage,
@@ -77,6 +79,7 @@ export interface UnlockedVaultMeta {
   readonly format: VaultFormat;
   readonly dirty: boolean;
   readonly recycleBinEnabled: boolean;
+  readonly lastUnlockTiming?: VaultUnlockTiming;
 }
 
 export interface ToastMessage {
@@ -94,6 +97,7 @@ export interface UnlockAttemptInput {
   readonly remoteKeyWebdavPassword?: string;
   readonly overrideKeyFileBytes?: Uint8Array;
   readonly rememberSecretsInKeystore?: boolean;
+  readonly precomputedTransformedKey?: PrecomputedTransformedKey;
 }
 
 export interface AddWebDavVaultInput {
@@ -119,6 +123,7 @@ export interface CreateLocalVaultInput {
 export interface VaultCoordinatorValue {
   readonly ready: boolean;
   readonly busyMessage: string | null;
+  readonly backgroundSyncing: boolean;
   readonly profiles: readonly VaultProfile[];
   readonly defaultProfile: VaultProfile | null;
   readonly activeProfile: VaultProfile | null;
@@ -238,9 +243,19 @@ export function VaultCoordinatorProvider({
   const autofillEnabledRef = useRef(false);
   const securityPrefsRef = useRef<SecurityPreferences>(DEFAULT_SECURITY_PREFERENCES);
   const themeModeRef = useRef<ThemeMode>('system');
+  const profilesRef = useRef<VaultProfile[]>([]);
+  const activeProfileIdRef = useRef<string | null>(null);
+  const vaultMutationSeqRef = useRef(0);
+  const unlockedBytesHashRef = useRef<string | null>(null);
+  const bgSyncInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const lastBgSyncCompletedAtRef = useRef<Map<string, number>>(new Map());
+  const bgSyncHandlerRef = useRef<
+    ((profileId: string, options?: { webdavPassword?: string; silent?: boolean; force?: boolean }) => Promise<void>) | null
+  >(null);
 
   const [ready, setReady] = useState(false);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [backgroundSyncing, setBackgroundSyncing] = useState(false);
   const [profiles, setProfiles] = useState<VaultProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [autoUnlockNonce, setAutoUnlockNonce] = useState(0);
@@ -301,6 +316,14 @@ export function VaultCoordinatorProvider({
     [profiles, activeProfileId, defaultProfile],
   );
 
+  useEffect(() => {
+    profilesRef.current = profiles;
+  }, [profiles]);
+
+  useEffect(() => {
+    activeProfileIdRef.current = activeProfile?.id ?? null;
+  }, [activeProfile?.id]);
+
   const refreshVaultProjection = useCallback((profileId: string, model: VaultModel) => {
     setVaultMeta({
       name: model.name,
@@ -308,12 +331,18 @@ export function VaultCoordinatorProvider({
       format: model.format,
       dirty: model.dirty,
       recycleBinEnabled: model.recycleBinEnabled,
+      lastUnlockTiming: model.lastUnlockTiming,
     });
     setGroups([...model.listGroups()]);
     setEntries([...model.listEntries({ includeRecycled: true })]);
     setVaultRevision((r) => r + 1);
     if (autofillEnabledRef.current && securityPrefsRef.current.autofillSyncEnabled) {
-      pushUnlockedVaultToAutofill(profileId, model).catch(() => {});
+      // 延后至列表首帧绘制完成后异步同步 Autofill，不阻塞解锁进库渲染
+      setTimeout(() => {
+        if (vaultRef.current === model && !model.locked) {
+          pushUnlockedVaultToAutofill(profileId, model).catch(() => {});
+        }
+      }, 60);
     } else {
       clearNativeAutofillSession().catch(() => {});
     }
@@ -321,6 +350,8 @@ export function VaultCoordinatorProvider({
 
   const lockVault = useCallback(
     (silent = false) => {
+      vaultMutationSeqRef.current += 1;
+      unlockedBytesHashRef.current = null;
       vaultRef.current?.lock();
       vaultRef.current = null;
       if (sessionSecretRef.current) {
@@ -328,6 +359,7 @@ export function VaultCoordinatorProvider({
         sessionSecretRef.current = null;
       }
       setIsUnlocked(false);
+      setBackgroundSyncing(false);
       setVaultMeta(null);
       setGroups([]);
       setEntries([]);
@@ -449,6 +481,13 @@ export function VaultCoordinatorProvider({
         if (timedOut) {
           lockVault(true);
           setAutoUnlockNonce((n) => n + 1);
+        } else if (isUnlocked && activeProfileIdRef.current) {
+          // 切回前台未超时时，若距上次同步已超过 30 秒则静默检查远端更新
+          const pid = activeProfileIdRef.current;
+          const lastAt = lastBgSyncCompletedAtRef.current.get(pid) ?? 0;
+          if (getMonotonicNowMs() - lastAt > 30_000) {
+            void bgSyncHandlerRef.current?.(pid, { silent: true });
+          }
         }
         backgroundedAtRef.current = null;
         refreshPlatformStatus().catch(() => {});
@@ -746,20 +785,28 @@ export function VaultCoordinatorProvider({
         webdavPassword?: string;
         remoteKeyWebdavPassword?: string;
         cacheRemoteKey?: boolean;
+        forceRemoteKeyRefresh?: boolean;
       },
-    ): Promise<Uint8Array | undefined> => {
-      if (options.overrideBytes) return options.overrideBytes.slice();
+    ): Promise<{ bytes: Uint8Array | undefined; fromCache: boolean }> => {
+      if (options.overrideBytes) return { bytes: options.overrideBytes.slice(), fromCache: false };
       const src = profile.keyFileSource;
-      if (src.kind === 'none') return undefined;
+      if (src.kind === 'none') return { bytes: undefined, fromCache: false };
 
       if (src.kind === 'local-saf') {
         const nativeStorage = getNativeStorage();
         if (!nativeStorage) throw new Error('当前环境无法读取 Android SAF 本地密钥文件。');
         const b64 = await nativeStorage.readDocumentBase64(src.uri);
-        return fromBase64(b64);
+        return { bytes: fromBase64(b64), fromCache: false };
       }
 
-      // 远程 WebDAV 密钥文件：优先联网获取最新副本，离线时安全回退至硬件 Keystore 加密缓存
+      // 远程 WebDAV 密钥文件：优先毫秒级读取本机硬件 Keystore 加密缓存，仅在无缓存或显式刷新时联网拉取
+      if (!options.forceRemoteKeyRefresh) {
+        const cached = await profileStore.loadSealedRemoteKeyFile(profile.id).catch(() => null);
+        if (cached) {
+          return { bytes: cached, fromCache: true };
+        }
+      }
+
       const keyCreds: WebDavCredentials | undefined = src.useSameAuthAsVault
         ? profile.webdav?.username || options.webdavPassword
           ? { username: profile.webdav?.username ?? '', password: options.webdavPassword ?? '' }
@@ -772,19 +819,20 @@ export function VaultCoordinatorProvider({
         const res = await webdav.getFile(src.url, null, {
           credentials: keyCreds,
           allowInsecureHttp: src.allowInsecureHttp ?? profile.webdav?.allowInsecureHttp,
+          timeoutMs: 12_000,
         });
         if (res.kind === 'downloaded') {
           if (options.cacheRemoteKey) {
             await profileStore.saveSealedRemoteKeyFile(profile.id, res.data).catch(() => {});
           }
-          return res.data;
+          return { bytes: res.data, fromCache: false };
         }
       } catch {
-        // 离线或远端暂不可达，尝试硬件加密缓存
+        // 回退尝试本地硬件加密缓存
       }
 
-      const cached = await profileStore.loadSealedRemoteKeyFile(profile.id).catch(() => null);
-      if (cached) return cached;
+      const fallbackCached = await profileStore.loadSealedRemoteKeyFile(profile.id).catch(() => null);
+      if (fallbackCached) return { bytes: fallbackCached, fromCache: true };
       throw new Error('无法拉取 WebDAV 远程密钥文件，且本地无硬件加密离线缓存，请检查网络或认证信息。');
     },
     [profileStore, webdav],
@@ -794,7 +842,33 @@ export function VaultCoordinatorProvider({
     async (
       profile: VaultProfile,
       webdavPassword?: string,
-    ): Promise<{ bytes: Uint8Array; updatedProfile: VaultProfile }> => {
+    ): Promise<{
+      bytes: Uint8Array;
+      updatedProfile: VaultProfile;
+      deferRemoteSync: boolean;
+      bytesHash?: string;
+      nativeFileSource?: { readonly relativePath: string; readonly totalFileSize: number };
+    }> => {
+      // 零拷贝原生直读路径（WebDAV 离线缓存 + KDBX 4.x）：免 661KB+ 整库 Base64 往返与纯 JS SHA-256
+      if (
+        profile.sourceKind === 'webdav' &&
+        profile.webdav &&
+        typeof crypto.readPrivateKdbxHeaderAndHash === 'function' &&
+        typeof crypto.decryptKdbx4FromPrivateFile === 'function'
+      ) {
+        const cacheRelPath = profileStore.getCachedVaultRelativePath(profile.id);
+        const probe = await crypto.readPrivateKdbxHeaderAndHash(cacheRelPath).catch(() => null);
+        if (probe && probe.major >= 4 && probe.headerAndCheckBytes) {
+          return {
+            bytes: probe.headerAndCheckBytes,
+            updatedProfile: profile,
+            deferRemoteSync: true,
+            bytesHash: probe.sha256Hex,
+            nativeFileSource: { relativePath: cacheRelPath, totalFileSize: probe.fileSize },
+          };
+        }
+      }
+
       const cachedBytes = await profileStore.readCachedVaultBytes(profile.id);
 
       if (profile.sourceKind === 'local-saf' && profile.localSafUri) {
@@ -815,7 +889,7 @@ export function VaultCoordinatorProvider({
                 state: 'clean',
               },
             };
-            return { bytes: diskBytes, updatedProfile: updated };
+            return { bytes: diskBytes, updatedProfile: updated, deferRemoteSync: false, bytesHash: diskHash };
           } catch (err) {
             if (!cachedBytes) throw err;
           }
@@ -823,102 +897,378 @@ export function VaultCoordinatorProvider({
       }
 
       if (profile.sourceKind === 'webdav' && profile.webdav) {
-        try {
-          const creds =
-            profile.webdav.username || webdavPassword
-              ? { username: profile.webdav.username, password: webdavPassword ?? '' }
-              : undefined;
-          const pulled = await pullWebDavVault({
-            client: webdav,
-            url: profile.webdav.url,
-            syncMeta: profile.syncMeta,
-            localBytes: cachedBytes,
-            credentials: creds,
-            allowInsecureHttp: profile.webdav.allowInsecureHttp,
-            crypto,
-          });
-          if (pulled.kind === 'fast-forward') {
-            await profileStore.writeCachedVaultBytes(profile.id, pulled.remoteBytes);
-            return {
-              bytes: pulled.remoteBytes,
-              updatedProfile: { ...profile, syncMeta: pulled.syncMeta },
-            };
-          }
-          if (pulled.kind === 'conflict' && cachedBytes) {
-            setConflict({
-              profileId: profile.id,
-              localBytes: cachedBytes,
-              remoteBytes: pulled.remoteBytes,
-              remoteHash: pulled.remoteHash,
-              remoteEtag: pulled.remoteEtag,
-            });
-            return {
-              bytes: cachedBytes,
-              updatedProfile: { ...profile, syncMeta: pulled.syncMeta },
-            };
-          }
-          if (cachedBytes) {
-            return {
-              bytes: cachedBytes,
-              updatedProfile: { ...profile, syncMeta: pulled.syncMeta },
-            };
-          }
-        } catch {
-          // 离线模式：直接使用本地已加密 KDBX 副本，绝不阻塞用户查看密码
-          if (cachedBytes) {
-            return {
-              bytes: cachedBytes,
-              updatedProfile: {
-                ...profile,
-                syncMeta: {
-                  ...profile.syncMeta,
-                  state: profile.syncMeta.state === 'dirty' ? 'offline-dirty' : profile.syncMeta.state,
-                },
-              },
-            };
-          }
+        // 缓存秒开：本地已有加密离线工作副本时立即返回解密，远端同步交由后台静默拉取与热刷新
+        if (cachedBytes) {
+          return { bytes: cachedBytes, updatedProfile: profile, deferRemoteSync: true };
+        }
+
+        // 首次打开或缓存缺失时再同步拉取初始副本
+        const creds =
+          profile.webdav.username || webdavPassword
+            ? { username: profile.webdav.username, password: webdavPassword ?? '' }
+            : undefined;
+        const pulled = await pullWebDavVault({
+          client: webdav,
+          url: profile.webdav.url,
+          syncMeta: profile.syncMeta,
+          localBytes: null,
+          credentials: creds,
+          allowInsecureHttp: profile.webdav.allowInsecureHttp,
+          timeoutMs: 15_000,
+          crypto,
+        });
+        if (pulled.kind === 'fast-forward') {
+          await profileStore.writeCachedVaultBytes(profile.id, pulled.remoteBytes);
+          lastBgSyncCompletedAtRef.current.set(profile.id, getMonotonicNowMs());
+          return {
+            bytes: pulled.remoteBytes,
+            updatedProfile: { ...profile, syncMeta: pulled.syncMeta },
+            deferRemoteSync: false,
+            bytesHash: pulled.syncMeta.localHash ?? undefined,
+          };
         }
       }
 
       if (cachedBytes) {
-        return { bytes: cachedBytes, updatedProfile: profile };
+        return { bytes: cachedBytes, updatedProfile: profile, deferRemoteSync: false };
       }
       throw new Error('找不到可读的 KDBX 数据库文件，请重新拉取或授权本地文件。');
     },
     [crypto, profileStore, webdav],
   );
 
+  /**
+   * 后台静默同步 / 解锁页预拉取 WebDAV：
+   * - 同一库并发去重，不阻塞界面操作；
+   * - 解锁前预拉取直接更新本地加密副本，让解锁瞬间读取最新数据；
+   * - 解锁后检测到远端 fast-forward 时自动热刷新内存密码库并轻提示；
+   * - 本地离线变更自动推送，双向改动立即进入冲突页绝不静默覆盖。
+   */
+  const syncWebDavInBackground = useCallback(
+    async (
+      profileId: string,
+      options: { webdavPassword?: string; silent?: boolean; force?: boolean } = {},
+    ): Promise<void> => {
+      const existing = bgSyncInFlightRef.current.get(profileId);
+      if (existing) {
+        // 若正在进行预拉取且当前已解锁，给顶部徽标展示同步中状态并等待同一次请求完成
+        if (vaultRef.current && activeProfileIdRef.current === profileId) {
+          setBackgroundSyncing(true);
+        }
+        try {
+          await existing;
+        } finally {
+          if (activeProfileIdRef.current === profileId && !bgSyncInFlightRef.current.has(profileId)) {
+            setBackgroundSyncing(false);
+          }
+        }
+        return;
+      }
+
+      const task = (async () => {
+        const profile = profilesRef.current.find((p) => p.id === profileId);
+        if (!profile || profile.sourceKind !== 'webdav' || !profile.webdav) return;
+
+        const nowMs = getMonotonicNowMs();
+        const lastCompleted = lastBgSyncCompletedAtRef.current.get(profileId);
+        const cacheRelPath = profileStore.getCachedVaultRelativePath(profileId);
+        if (!options.force && lastCompleted !== undefined && nowMs - lastCompleted < 10_000) {
+          // 刚刚预拉取完成：先用原生 <1ms 哈希核对，仅当本地缓存确实新于当前会话时才热加载
+          const probe =
+            typeof crypto.readPrivateKdbxHeaderAndHash === 'function'
+              ? await crypto.readPrivateKdbxHeaderAndHash(cacheRelPath).catch(() => null)
+              : null;
+          if (probe && unlockedBytesHashRef.current === probe.sha256Hex) {
+            return;
+          }
+          const cachedBytes = await profileStore.readCachedVaultBytes(profileId);
+          const cachedHash = probe?.sha256Hex ?? (cachedBytes ? hashBytes(cachedBytes, crypto) : null);
+          if (
+            cachedBytes &&
+            cachedHash &&
+            vaultRef.current &&
+            activeProfileIdRef.current === profileId &&
+            sessionSecretRef.current &&
+            unlockedBytesHashRef.current !== cachedHash
+          ) {
+            const seqBefore = vaultMutationSeqRef.current;
+            try {
+              const { vault: freshVault } = await loadVaultWithEmptyPasswordProbe(
+                cachedBytes,
+                {
+                  password: sessionSecretRef.current.password,
+                  keyFile: sessionSecretRef.current.keyFile,
+                  probeEmptyPasswordWithKeyFile: false,
+                },
+                crypto,
+              );
+              if (
+                vaultMutationSeqRef.current === seqBefore &&
+                vaultRef.current &&
+                activeProfileIdRef.current === profileId
+              ) {
+                vaultRef.current.lock();
+                vaultRef.current = freshVault;
+                unlockedBytesHashRef.current = cachedHash;
+                refreshVaultProjection(profileId, freshVault);
+                if (!options.silent) {
+                  showToast('已同步远端最新变更', 'success');
+                }
+              } else {
+                freshVault.lock();
+              }
+            } catch {
+              // 忽略预热刷新失败，保持现有已解锁会话
+            }
+          }
+          return;
+        }
+
+        const sealedDav = await profileStore.loadSealedWebDavSecrets(profileId).catch(() => null);
+        const davPwd =
+          options.webdavPassword ?? sessionSecretRef.current?.webdavPassword ?? sealedDav?.vaultPassword;
+        if (profile.webdav.username && !davPwd) {
+          return;
+        }
+        const creds =
+          profile.webdav.username || davPwd
+            ? { username: profile.webdav.username, password: davPwd ?? '' }
+            : undefined;
+
+        const showSpinner = () => vaultRef.current !== null && activeProfileIdRef.current === profileId;
+        if (showSpinner()) {
+          setBackgroundSyncing(true);
+        }
+
+        const startMutationSeq = vaultMutationSeqRef.current;
+        try {
+          // 优先使用原生 <1ms 硬件 SHA-256 探测本地缓存，避免后台预拉取/检查把整库读进 Hermes JS 线程
+          const probe =
+            typeof crypto.readPrivateKdbxHeaderAndHash === 'function'
+              ? await crypto.readPrivateKdbxHeaderAndHash(cacheRelPath).catch(() => null)
+              : null;
+          let localBytes: Uint8Array | null = probe ? null : await profileStore.readCachedVaultBytes(profileId);
+          const ensureLocalBytes = async (): Promise<Uint8Array | null> => {
+            if (localBytes) return localBytes;
+            localBytes = await profileStore.readCachedVaultBytes(profileId);
+            return localBytes;
+          };
+
+          const pulled = await pullWebDavVault({
+            client: webdav,
+            url: profile.webdav.url,
+            syncMeta: profile.syncMeta,
+            localBytes,
+            localHashOverride: probe?.sha256Hex ?? null,
+            credentials: creds,
+            allowInsecureHttp: profile.webdav.allowInsecureHttp,
+            timeoutMs: 10_000,
+            crypto,
+          });
+
+          const latestProfile = profilesRef.current.find((p) => p.id === profileId) ?? profile;
+
+          if (pulled.kind === 'conflict') {
+            const bytesForConflict = await ensureLocalBytes();
+            if (!bytesForConflict) return;
+            const next = await profileStore.upsertProfile({ ...latestProfile, syncMeta: pulled.syncMeta });
+            setProfiles(next);
+            if (vaultRef.current && activeProfileIdRef.current === profileId) {
+              setConflict({
+                profileId,
+                localBytes: bytesForConflict,
+                remoteBytes: pulled.remoteBytes,
+                remoteHash: pulled.remoteHash,
+                remoteEtag: pulled.remoteEtag,
+              });
+              showToast('检测到 WebDAV 远端冲突，请选择合并方式', 'warning');
+            }
+            lastBgSyncCompletedAtRef.current.set(profileId, getMonotonicNowMs());
+            return;
+          }
+
+          if (pulled.kind === 'local-ahead') {
+            const bytesToPush = await ensureLocalBytes();
+            if (!bytesToPush) return;
+            // 若期间用户正在保存新的本地修改，交由保存流程统一推送
+            if (vaultMutationSeqRef.current !== startMutationSeq) return;
+            const pushed = await pushWebDavVault({
+              client: webdav,
+              url: latestProfile.webdav!.url,
+              localBytes: bytesToPush,
+              syncMeta: pulled.syncMeta,
+              credentials: creds,
+              allowInsecureHttp: latestProfile.webdav!.allowInsecureHttp,
+              crypto,
+            });
+            const next = await profileStore.upsertProfile({ ...latestProfile, syncMeta: pushed.syncMeta });
+            setProfiles(next);
+            if (pushed.kind === 'conflict' && pushed.remoteBytes && pushed.remoteHash) {
+              if (vaultRef.current && activeProfileIdRef.current === profileId) {
+                setConflict({
+                  profileId,
+                  localBytes: bytesToPush,
+                  remoteBytes: pushed.remoteBytes,
+                  remoteHash: pushed.remoteHash,
+                  remoteEtag: pushed.remoteEtag ?? null,
+                });
+                showToast('检测到 WebDAV 远端冲突，请选择合并方式', 'warning');
+              }
+            } else if (vaultRef.current && activeProfileIdRef.current === profileId && !options.silent) {
+              showToast('离线修改已自动同步到 WebDAV', 'success');
+            }
+            lastBgSyncCompletedAtRef.current.set(profileId, getMonotonicNowMs());
+            return;
+          }
+
+          if (pulled.kind === 'fast-forward') {
+            // 仅当期间未发生新的本地修改时写入远端快进副本（锁库态仍安全更新本地缓存供下次秒开）
+            if (vaultRef.current && vaultMutationSeqRef.current !== startMutationSeq) {
+              return;
+            }
+            await profileStore.writeCachedVaultBytes(profileId, pulled.remoteBytes);
+            const next = await profileStore.upsertProfile({ ...latestProfile, syncMeta: pulled.syncMeta });
+            setProfiles(next);
+            lastBgSyncCompletedAtRef.current.set(profileId, getMonotonicNowMs());
+
+            const isStillUnlockedTarget =
+              vaultRef.current !== null &&
+              activeProfileIdRef.current === profileId &&
+              sessionSecretRef.current !== null;
+            if (isStillUnlockedTarget && unlockedBytesHashRef.current !== pulled.syncMeta.localHash) {
+              try {
+                const { vault: freshVault } = await loadVaultWithEmptyPasswordProbe(
+                  pulled.remoteBytes,
+                  {
+                    password: sessionSecretRef.current!.password,
+                    keyFile: sessionSecretRef.current!.keyFile,
+                    probeEmptyPasswordWithKeyFile: false,
+                  },
+                  crypto,
+                );
+                if (
+                  vaultRef.current &&
+                  activeProfileIdRef.current === profileId &&
+                  vaultMutationSeqRef.current === startMutationSeq
+                ) {
+                  vaultRef.current.lock();
+                  vaultRef.current = freshVault;
+                  unlockedBytesHashRef.current = pulled.syncMeta.localHash;
+                  refreshVaultProjection(profileId, freshVault);
+                  showToast('已同步远端最新变更', 'success');
+                } else {
+                  freshVault.lock();
+                }
+              } catch {
+                showToast('远端主密码或密钥文件可能已变更，请重新解锁以同步', 'warning');
+              }
+            }
+            return;
+          }
+
+          // up-to-date
+          const next = await profileStore.upsertProfile({ ...latestProfile, syncMeta: pulled.syncMeta });
+          setProfiles(next);
+          lastBgSyncCompletedAtRef.current.set(profileId, getMonotonicNowMs());
+        } catch {
+          // 后台同步遇到离线/弱网超时静默保留本地缓存，不打断用户操作
+        } finally {
+          if (activeProfileIdRef.current === profileId) {
+            setBackgroundSyncing(false);
+          }
+        }
+      })();
+
+      bgSyncInFlightRef.current.set(profileId, task);
+      try {
+        await task;
+      } finally {
+        if (bgSyncInFlightRef.current.get(profileId) === task) {
+          bgSyncInFlightRef.current.delete(profileId);
+        }
+      }
+    },
+    [crypto, profileStore, refreshVaultProjection, showToast, webdav],
+  );
+
+  // 解锁页自动预拉取：用户按指纹或输密码的 1~3 秒空档提前静默检查远端更新，兼顾秒开与最新数据
+  useEffect(() => {
+    bgSyncHandlerRef.current = syncWebDavInBackground;
+  }, [syncWebDavInBackground]);
+
+  useEffect(() => {
+    if (!ready || isUnlocked) return;
+    if (!activeProfile || activeProfile.sourceKind !== 'webdav' || !activeProfile.hasCachedWebDavPassword) return;
+    void syncWebDavInBackground(activeProfile.id, { silent: true });
+  }, [activeProfile, isUnlocked, ready, syncWebDavInBackground]);
+
   const unlockVault = useCallback(
     async (input: UnlockAttemptInput) => {
-      const profile = profiles.find((p) => p.id === input.profileId);
+      const profile = profilesRef.current.find((p) => p.id === input.profileId);
       if (!profile) throw new Error('未找到指定的密码库配置。');
 
-      setBusyMessage('正在派生密钥并解密 KDBX 密码库…');
+      setBusyMessage('正在解密 KDBX 密码库…');
       try {
         const sealedDav = await profileStore.loadSealedWebDavSecrets(profile.id).catch(() => null);
         const effectiveDavPwd = input.webdavPassword ?? sealedDav?.vaultPassword;
         const effectiveKeyDavPwd = input.remoteKeyWebdavPassword ?? sealedDav?.remoteKeyPassword;
 
-        const [{ bytes, updatedProfile }, keyFileBytes] = await Promise.all([
-          loadVaultBytesForProfile(profile, effectiveDavPwd),
-          resolveKeyFileForProfile(profile, {
-            overrideBytes: input.overrideKeyFileBytes,
-            webdavPassword: effectiveDavPwd,
-            remoteKeyWebdavPassword: effectiveKeyDavPwd,
-            cacheRemoteKey: input.rememberSecretsInKeystore ?? true,
-          }),
-        ]);
+        const [{ bytes, updatedProfile, deferRemoteSync, bytesHash, nativeFileSource }, initialKeyResult] =
+          await Promise.all([
+            loadVaultBytesForProfile(profile, effectiveDavPwd),
+            resolveKeyFileForProfile(profile, {
+              overrideBytes: input.overrideKeyFileBytes,
+              webdavPassword: effectiveDavPwd,
+              remoteKeyWebdavPassword: effectiveKeyDavPwd,
+              cacheRemoteKey: input.rememberSecretsInKeystore ?? true,
+            }),
+          ]);
 
-        const { vault, resolvedPasswordMode } = await loadVaultWithEmptyPasswordProbe(
-          bytes,
-          {
-            password: input.password,
-            keyFile: keyFileBytes,
-            probeEmptyPasswordWithKeyFile: input.probeEmptyPasswordWithKeyFile ?? true,
-          },
-          crypto,
-        );
+        let activeKeyFileBytes = initialKeyResult.bytes;
+        let unlockedResult: Awaited<ReturnType<typeof loadVaultWithEmptyPasswordProbe>>;
+        try {
+          unlockedResult = await loadVaultWithEmptyPasswordProbe(
+            bytes,
+            {
+              password: input.password,
+              keyFile: activeKeyFileBytes,
+              probeEmptyPasswordWithKeyFile: input.probeEmptyPasswordWithKeyFile ?? true,
+              precomputedTransformedKey: input.precomputedTransformedKey,
+              nativeFileSource,
+            },
+            crypto,
+          );
+        } catch (err) {
+          // 若使用本地缓存的远程密钥文件解密失败，自动回源刷新一次远程密钥后重试
+          if (initialKeyResult.fromCache && profile.keyFileSource.kind === 'webdav') {
+            const refreshedKey = await resolveKeyFileForProfile(profile, {
+              webdavPassword: effectiveDavPwd,
+              remoteKeyWebdavPassword: effectiveKeyDavPwd,
+              cacheRemoteKey: input.rememberSecretsInKeystore ?? true,
+              forceRemoteKeyRefresh: true,
+            }).catch(() => null);
+            if (refreshedKey?.bytes) {
+              wipeBytes(activeKeyFileBytes);
+              activeKeyFileBytes = refreshedKey.bytes;
+              unlockedResult = await loadVaultWithEmptyPasswordProbe(
+                bytes,
+                {
+                  password: input.password,
+                  keyFile: activeKeyFileBytes,
+                  probeEmptyPasswordWithKeyFile: input.probeEmptyPasswordWithKeyFile ?? true,
+                  nativeFileSource,
+                },
+                crypto,
+              );
+            } else {
+              throw err;
+            }
+          } else {
+            throw err;
+          }
+        }
 
+        const { vault, resolvedPasswordMode } = unlockedResult;
         const resolvedPassword =
           resolvedPasswordMode === 'no-password'
             ? null
@@ -939,12 +1289,14 @@ export function VaultCoordinatorProvider({
             .catch(() => false);
           if (saved) cachedDavPwd = true;
         }
-        if (profile.keyFileSource.kind === 'webdav' && keyFileBytes && (input.rememberSecretsInKeystore ?? true)) {
+        if (profile.keyFileSource.kind === 'webdav' && activeKeyFileBytes && (input.rememberSecretsInKeystore ?? true)) {
           cachedRemoteKey = true;
         }
 
+        const latestBeforeSave = profilesRef.current.find((p) => p.id === profile.id) ?? updatedProfile;
         const finalizedProfile: VaultProfile = {
-          ...updatedProfile,
+          ...latestBeforeSave,
+          syncMeta: deferRemoteSync ? latestBeforeSave.syncMeta : updatedProfile.syncMeta,
           hasCachedWebDavPassword: cachedDavPwd,
           hasCachedRemoteKeyFile: cachedRemoteKey,
           lastPasswordMode: resolvedPasswordMode,
@@ -953,24 +1305,38 @@ export function VaultCoordinatorProvider({
         const nextProfiles = await profileStore.upsertProfile(finalizedProfile);
         setProfiles(nextProfiles);
         setActiveProfileId(profile.id);
+        activeProfileIdRef.current = profile.id;
 
         vaultRef.current?.lock();
         vaultRef.current = vault;
+        unlockedBytesHashRef.current = bytesHash ?? hashBytes(bytes, crypto);
         sessionSecretRef.current = {
           password: resolvedPassword,
-          keyFile: keyFileBytes?.slice(),
+          keyFile: activeKeyFileBytes?.slice(),
           webdavPassword: effectiveDavPwd,
           remoteKeyWebdavPassword: effectiveKeyDavPwd,
         };
-        wipeBytes(keyFileBytes);
+        wipeBytes(activeKeyFileBytes);
 
         setIsUnlocked(true);
         refreshVaultProjection(profile.id, vault);
+
+        // 秒开后立即在后台接续或发起 WebDAV 静默同步，不阻塞主界面
+        if (deferRemoteSync) {
+          void syncWebDavInBackground(profile.id, { webdavPassword: effectiveDavPwd });
+        }
       } finally {
         setBusyMessage(null);
       }
     },
-    [crypto, loadVaultBytesForProfile, profileStore, profiles, refreshVaultProjection, resolveKeyFileForProfile],
+    [
+      crypto,
+      loadVaultBytesForProfile,
+      profileStore,
+      refreshVaultProjection,
+      resolveKeyFileForProfile,
+      syncWebDavInBackground,
+    ],
   );
 
   const unlockWithBiometric = useCallback(
@@ -981,6 +1347,13 @@ export function VaultCoordinatorProvider({
         profileStore.unsealBiometricUnlock(profile.id, profile.name),
       );
       const keyBytes = secret.keyFileB64 ? fromBase64(secret.keyFileB64) : undefined;
+      const precomputedKey =
+        secret.cachedKdfFingerprint && secret.cachedTransformedKeyB64
+          ? {
+              kdfFingerprint: secret.cachedKdfFingerprint,
+              key: fromBase64(secret.cachedTransformedKeyB64),
+            }
+          : undefined;
       try {
         await unlockVault({
           profileId: profile.id,
@@ -989,11 +1362,13 @@ export function VaultCoordinatorProvider({
           overrideKeyFileBytes: keyBytes,
           webdavPassword: secret.webdavPassword,
           remoteKeyWebdavPassword: secret.remoteKeyWebdavPassword,
+          precomputedTransformedKey: precomputedKey,
           // 已启用生物识别的库由强生物封包承接全部凭据，不再重复写入普通设备密钥
           rememberSecretsInKeystore: false,
         });
       } finally {
         wipeBytes(keyBytes);
+        wipeBytes(precomputedKey?.key);
       }
     },
     [profileStore, profiles, runWithAutoLockSuspended, unlockVault],
@@ -1003,24 +1378,34 @@ export function VaultCoordinatorProvider({
     if (!activeProfile || !sessionSecretRef.current) {
       throw new Error('请先解锁密码库后再启用生物识别。');
     }
-    const { strongBox } = await runWithAutoLockSuspended(() =>
-      profileStore.enableBiometricUnlock(activeProfile.id, activeProfile.name, {
-        password: sessionSecretRef.current!.password,
-        keyFileB64: sessionSecretRef.current!.keyFile
-          ? toBase64(sessionSecretRef.current!.keyFile)
-          : undefined,
-        webdavPassword: sessionSecretRef.current!.webdavPassword,
-        remoteKeyWebdavPassword: sessionSecretRef.current!.remoteKeyWebdavPassword,
-      }),
-    );
-    const updated: VaultProfile = {
-      ...activeProfile,
-      biometricEnabled: true,
-      biometricStrongBox: strongBox,
-    };
-    const next = await profileStore.upsertProfile(updated);
-    setProfiles(next);
-    showToast(strongBox ? '已启用 StrongBox 生物识别' : '已启用生物识别', 'success');
+    const kdfCache = vaultRef.current?.exportBiometricKdfCache?.() ?? null;
+    try {
+      const { strongBox } = await runWithAutoLockSuspended(() =>
+        profileStore.enableBiometricUnlock(activeProfile.id, activeProfile.name, {
+          password: sessionSecretRef.current!.password,
+          keyFileB64: sessionSecretRef.current!.keyFile
+            ? toBase64(sessionSecretRef.current!.keyFile)
+            : undefined,
+          webdavPassword: sessionSecretRef.current!.webdavPassword,
+          remoteKeyWebdavPassword: sessionSecretRef.current!.remoteKeyWebdavPassword,
+          cachedKdfFingerprint: kdfCache?.kdfFingerprint,
+          cachedTransformedKeyB64: kdfCache ? toBase64(kdfCache.key) : undefined,
+        }),
+      );
+      const updated: VaultProfile = {
+        ...activeProfile,
+        biometricEnabled: true,
+        biometricStrongBox: strongBox,
+      };
+      const next = await profileStore.upsertProfile(updated);
+      setProfiles(next);
+      showToast(
+        strongBox ? '已启用 StrongBox 极速生物识别' : '已启用极速生物识别',
+        'success',
+      );
+    } finally {
+      wipeBytes(kdfCache?.key);
+    }
   }, [activeProfile, profileStore, runWithAutoLockSuspended, showToast]);
 
   const disableBiometricForActiveVault = useCallback(async () => {
@@ -1103,6 +1488,11 @@ export function VaultCoordinatorProvider({
         const nextProfiles = await profileStore.upsertProfile(updatedProfile);
 
         // 仅在全部落盘步骤成功后再原子切换主会话，确保异常时旧会话保持可用
+        vaultMutationSeqRef.current += 1;
+        unlockedBytesHashRef.current = localHash;
+        if (activeProfile.sourceKind === 'webdav' && nextSyncMeta.state === 'clean') {
+          lastBgSyncCompletedAtRef.current.set(activeProfile.id, getMonotonicNowMs());
+        }
         currentVault.lock();
         vaultRef.current = draft;
         committed = true;
@@ -1395,6 +1785,7 @@ export function VaultCoordinatorProvider({
               remoteEtag: pushed.remoteEtag ?? null,
             });
           } else {
+            lastBgSyncCompletedAtRef.current.set(activeProfile.id, getMonotonicNowMs());
             showToast('本地更改已成功推送到 WebDAV', 'success');
           }
           return;
@@ -1416,14 +1807,17 @@ export function VaultCoordinatorProvider({
             );
             vaultRef.current?.lock();
             vaultRef.current = vault;
+            unlockedBytesHashRef.current = pulled.syncMeta.localHash;
             refreshVaultProjection(activeProfile.id, vault);
           }
+          lastBgSyncCompletedAtRef.current.set(activeProfile.id, getMonotonicNowMs());
           showToast('已从 WebDAV 拉取最新版本并刷新密码库', 'success');
           return;
         }
 
         const next = await profileStore.upsertProfile({ ...activeProfile, syncMeta: pulled.syncMeta });
         setProfiles(next);
+        lastBgSyncCompletedAtRef.current.set(activeProfile.id, getMonotonicNowMs());
         showToast('密码库已是最新状态', 'success');
       } finally {
         setBusyMessage(null);
@@ -1605,6 +1999,7 @@ export function VaultCoordinatorProvider({
   const value: VaultCoordinatorValue = {
     ready,
     busyMessage,
+    backgroundSyncing,
     profiles,
     defaultProfile,
     activeProfile,

@@ -12,6 +12,7 @@ import {
   isZeroUuid,
   KDBX_LIMITS,
   toBase64,
+  toHex,
   wipeBytes,
 } from './binary';
 import { deriveCompositeKey } from './credentials';
@@ -37,6 +38,7 @@ import {
   type KdbxCompression,
   type KdbxKdfParams,
   type KdbxVersion,
+  type PrecomputedTransformedKey,
   type TotpConfig,
   type VaultAttachmentMeta,
   type VaultCreateOptions,
@@ -54,6 +56,7 @@ import {
   type VaultHistorySnapshot,
   type VaultMergeReport,
   type VaultModel,
+  type VaultUnlockTiming,
 } from './types';
 import {
   childElements,
@@ -91,6 +94,41 @@ interface InternalState {
   binaries4: InnerBinaryAttachment[];
   dirty: boolean;
   locked: boolean;
+  lastUnlockTiming?: VaultUnlockTiming;
+  /** 仅存内存：当前已解锁 KDBX 对应的 KDF 派生键与指纹，锁库即清零 */
+  biometricKdfCache?: PrecomputedTransformedKey;
+}
+
+const TOTP_FIELD_KEYS = new Set<string>([
+  'otp',
+  'TOTP',
+  'TimeOtp-Secret-Base32',
+  'TimeOtp-Secret-Hex',
+  'TimeOtp-Secret-Base64',
+  'TimeOtp-Secret-UTF8',
+  'TOTP Seed',
+]);
+
+function computeKdfFingerprint(kdf: KdbxKdfParams, crypto: CryptoProvider): string {
+  const meta = encodeUtf8(
+    `${kdf.type}|${kdf.rounds?.toString() ?? ''}|${kdf.iterations?.toString() ?? ''}|${kdf.memoryBytes?.toString() ?? ''}|${kdf.parallelism ?? ''}|${kdf.version ?? ''}|`,
+  );
+  const combined = concatBytes(meta, kdf.salt);
+  try {
+    return toHex(crypto.sha256(combined));
+  } finally {
+    wipeBytes(combined);
+  }
+}
+
+function summarizeKdfParams(kdf: KdbxKdfParams): string {
+  if (kdf.type === 'aes-kdf') {
+    return `AES-KDF ${(kdf.rounds ?? 60000n).toString()}轮`;
+  }
+  const memMiB = Math.max(1, Math.round(Number(kdf.memoryBytes ?? 16n * 1024n * 1024n) / (1024 * 1024)));
+  const iter = Number(kdf.iterations ?? 2n);
+  const par = kdf.parallelism ?? 2;
+  return `${kdf.type.toUpperCase()} ${memMiB}MiB/${iter}次/${par}线程`;
 }
 
 async function runKdf(compositeKey: Uint8Array, kdf: KdbxKdfParams, crypto: CryptoProvider): Promise<Uint8Array> {
@@ -212,6 +250,10 @@ class KdbxVaultSession implements VaultModel {
     if (!this.recycleBinEnabled) return null;
     const uuid = getChildText(this.metaElement, 'RecycleBinUUID').trim();
     return isZeroUuid(uuid) ? null : uuid;
+  }
+
+  get lastUnlockTiming(): VaultUnlockTiming | undefined {
+    return this.state.lastUnlockTiming;
   }
 
   /** 递归擦除并释放被删除 XML 子树内关联的全部受保护字节槽位，防止明文残留内存 */
@@ -367,11 +409,27 @@ class KdbxVaultSession implements VaultModel {
       .filter((s) => s.length > 0);
   }
 
-  private hasTotpField(entryEl: XmlElement): boolean {
-    return extractTotpFromFields((key) => {
-      const val = this.readStringValue(entryEl, key);
-      return val.length > 0 ? val : undefined;
-    }) !== null;
+  private readValueElementText(valEl: XmlElement | null): string {
+    if (!valEl) return '';
+    if (valEl.getAttribute('Protected')?.toLowerCase() === 'true') {
+      const slotId = valEl.getAttribute('ZeroVaultSlot');
+      if (slotId && this.state.secrets.has(slotId)) {
+        return decodeSecretBytes(this.state.secrets.get(slotId));
+      }
+    }
+    return valEl.textContent ?? '';
+  }
+
+  private hasNonEmptyValue(valEl: XmlElement | null): boolean {
+    if (!valEl) return false;
+    if (valEl.getAttribute('Protected')?.toLowerCase() === 'true') {
+      const slotId = valEl.getAttribute('ZeroVaultSlot');
+      if (slotId) {
+        const bytes = this.state.secrets.get(slotId);
+        return bytes !== undefined && bytes.length > 0;
+      }
+    }
+    return (valEl.textContent ?? '').trim().length > 0;
   }
 
   private buildSummary(
@@ -380,28 +438,82 @@ class KdbxVaultSession implements VaultModel {
     groupPath: string,
     recycled: boolean,
   ): VaultEntrySummary {
-    const id = getChildText(entryEl, 'UUID').trim();
-    const timesEl = firstChildElement(entryEl, 'Times');
+    let id = '';
+    let iconId = 0;
+    let rawTags = '';
+    let timesEl: XmlElement | null = null;
+    let title = '';
+    let username = '';
+    let url = '';
+    let hasPassword = false;
+    let hasTotp = false;
+    let hasAttachments = false;
+
+    // 单遍扫描条目子节点，且绝不解码明文密码字符串到 JS 堆
+    for (let node = entryEl.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType !== 1) continue;
+      const el = node as XmlElement;
+      switch (el.tagName) {
+        case 'UUID':
+          id = (el.textContent ?? '').trim();
+          break;
+        case 'IconID':
+          iconId = Number.parseInt(el.textContent ?? '0', 10) || 0;
+          break;
+        case 'Tags':
+          rawTags = (el.textContent ?? '').trim();
+          break;
+        case 'Times':
+          timesEl = el;
+          break;
+        case 'Binary':
+          hasAttachments = true;
+          break;
+        case 'String': {
+          const key = getChildText(el, 'Key');
+          if (!key) break;
+          if (key === 'Password') {
+            hasPassword = this.hasNonEmptyValue(firstChildElement(el, 'Value'));
+          } else if (key === 'Title') {
+            title = this.readValueElementText(firstChildElement(el, 'Value'));
+          } else if (key === 'UserName') {
+            username = this.readValueElementText(firstChildElement(el, 'Value'));
+          } else if (key === 'URL') {
+            url = this.readValueElementText(firstChildElement(el, 'Value'));
+          } else if (!hasTotp && TOTP_FIELD_KEYS.has(key)) {
+            hasTotp = this.hasNonEmptyValue(firstChildElement(el, 'Value'));
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
     const createdAt = timesEl ? parseKdbxTime(getChildText(timesEl, 'CreationTime')) : null;
     const modifiedAt = timesEl ? parseKdbxTime(getChildText(timesEl, 'LastModificationTime')) : null;
     const expires = timesEl ? getChildText(timesEl, 'Expires').trim().toLowerCase() === 'true' : false;
     const expiryTime = timesEl ? parseKdbxTime(getChildText(timesEl, 'ExpiryTime')) : null;
     const isExpired = expires && expiryTime !== null && Date.parse(expiryTime) <= Date.now();
-    const iconId = Number.parseInt(getChildText(entryEl, 'IconID') || '0', 10) || 0;
-    const passwordValue = this.readStringValue(entryEl, 'Password');
+    const tags = rawTags
+      ? rawTags
+          .split(/[;,]+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+      : [];
 
     return {
       id,
       groupId,
       groupPath,
-      title: this.readStringValue(entryEl, 'Title') || '未命名条目',
-      username: this.readStringValue(entryEl, 'UserName'),
-      url: this.readStringValue(entryEl, 'URL'),
+      title: title || '未命名条目',
+      username,
+      url,
       iconId,
-      tags: this.parseTags(entryEl),
-      hasPassword: passwordValue.length > 0,
-      hasTotp: this.hasTotpField(entryEl),
-      hasAttachments: childElements(entryEl, 'Binary').length > 0,
+      tags,
+      hasPassword,
+      hasTotp,
+      hasAttachments,
       expires,
       expiryTime,
       isExpired,
@@ -1321,6 +1433,12 @@ class KdbxVaultSession implements VaultModel {
 
     try {
       transformedKey = await runKdf(this.state.compositeKey, kdf, this.crypto);
+      // 同步刷新内存中的 KDF 派生键缓存（与本次导出的新盐绑定），便于立即可用于生物识别硬件重封
+      wipeBytes(this.state.biometricKdfCache?.key);
+      this.state.biometricKdfCache = {
+        kdfFingerprint: computeKdfFingerprint(kdf, this.crypto),
+        key: transformedKey.slice(),
+      };
       const masterInput = concatBytes(masterSeed, transformedKey);
       masterKey = this.crypto.sha256(masterInput);
       wipeBytes(masterInput);
@@ -1403,6 +1521,69 @@ class KdbxVaultSession implements VaultModel {
     }
   }
 
+  exportBiometricKdfCache(): PrecomputedTransformedKey | null {
+    this.assertUnlocked();
+    const cached = this.state.biometricKdfCache;
+    if (!cached || cached.key.length !== 32) return null;
+    return {
+      kdfFingerprint: cached.kdfFingerprint,
+      key: cached.key.slice(),
+    };
+  }
+
+  exportAutofillEntries(): readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly username: string;
+    readonly password: string;
+    readonly url: string;
+  }[] {
+    this.assertUnlocked();
+    const recycleId = this.recycleBinId;
+    const result: Array<{ id: string; title: string; username: string; password: string; url: string }> = [];
+    const walk = (groupEl: XmlElement): void => {
+      const gid = getChildText(groupEl, 'UUID').trim();
+      if (recycleId !== null && gid === recycleId) return;
+      for (let node = groupEl.firstChild; node; node = node.nextSibling) {
+        if (node.nodeType !== 1) continue;
+        const el = node as XmlElement;
+        if (el.tagName === 'Entry') {
+          let id = '';
+          let title = '';
+          let username = '';
+          let password = '';
+          let url = '';
+          for (let child = el.firstChild; child; child = child.nextSibling) {
+            if (child.nodeType !== 1) continue;
+            const c = child as XmlElement;
+            if (c.tagName === 'UUID') {
+              id = (c.textContent ?? '').trim();
+            } else if (c.tagName === 'String') {
+              const key = getChildText(c, 'Key');
+              if (key === 'Title') title = this.readValueElementText(firstChildElement(c, 'Value'));
+              else if (key === 'UserName') username = this.readValueElementText(firstChildElement(c, 'Value'));
+              else if (key === 'Password') password = this.readValueElementText(firstChildElement(c, 'Value'));
+              else if (key === 'URL') url = this.readValueElementText(firstChildElement(c, 'Value'));
+            }
+          }
+          if (id && (url || username)) {
+            result.push({
+              id,
+              title: title || '未命名条目',
+              username,
+              password,
+              url,
+            });
+          }
+        } else if (el.tagName === 'Group') {
+          walk(el);
+        }
+      }
+    };
+    walk(this.rootGroupElement);
+    return result;
+  }
+
   fork(): VaultModel {
     this.assertUnlocked();
     const clonedSecrets = new Map<string, Uint8Array>();
@@ -1424,6 +1605,13 @@ class KdbxVaultSession implements VaultModel {
       binaries4: this.state.binaries4.map((b) => ({ flags: b.flags, data: b.data.slice() })),
       dirty: this.state.dirty,
       locked: false,
+      lastUnlockTiming: this.state.lastUnlockTiming,
+      biometricKdfCache: this.state.biometricKdfCache
+        ? {
+            kdfFingerprint: this.state.biometricKdfCache.kdfFingerprint,
+            key: this.state.biometricKdfCache.key.slice(),
+          }
+        : undefined,
     };
     return new KdbxVaultSession(clonedState, this.crypto);
   }
@@ -1431,6 +1619,8 @@ class KdbxVaultSession implements VaultModel {
   lock(): void {
     if (this.state.locked) return;
     wipeBytes(this.state.compositeKey);
+    wipeBytes(this.state.biometricKdfCache?.key);
+    this.state.biometricKdfCache = undefined;
     for (const secret of this.state.secrets.values()) {
       wipeBytes(secret);
     }
@@ -1450,18 +1640,41 @@ export async function loadVault(
   fileBytes: Uint8Array,
   credentials: VaultCredentials,
   crypto: CryptoProvider = createFallbackCryptoProvider(),
+  nativeFileSource?: { readonly relativePath: string; readonly totalFileSize: number },
 ): Promise<VaultModel> {
+  const tStart = Date.now();
   const header = parseOuterHeader(fileBytes);
   const compositeKey = deriveCompositeKey(credentials, crypto);
+  const kdfFingerprint = computeKdfFingerprint(header.kdf, crypto);
   let transformedKey: Uint8Array | undefined;
   let masterKey: Uint8Array | undefined;
   let hmacKeyBase: Uint8Array | undefined;
 
-  try {
-    transformedKey = await runKdf(compositeKey, header.kdf, crypto);
-    const masterInput = concatBytes(header.masterSeed, transformedKey);
-    masterKey = crypto.sha256(masterInput);
+  const deriveKeysFromTransformed = (tk: Uint8Array) => {
+    const masterInput = concatBytes(header.masterSeed, tk);
+    const mk = crypto.sha256(masterInput);
     wipeBytes(masterInput);
+    let hk: Uint8Array | undefined;
+    if (header.major === 4) {
+      const hmacSeed = concatBytes(header.masterSeed, tk, new Uint8Array([0x01]));
+      hk = crypto.sha512(hmacSeed);
+      wipeBytes(hmacSeed);
+    }
+    return { mk, hk };
+  };
+
+  try {
+    const tKdfStart = Date.now();
+    const precomputed = credentials.precomputedTransformedKey;
+    let kdfCacheHit = Boolean(
+      precomputed && precomputed.kdfFingerprint === kdfFingerprint && precomputed.key.length === 32,
+    );
+    transformedKey = kdfCacheHit ? precomputed!.key.slice() : await runKdf(compositeKey, header.kdf, crypto);
+    let kdfMs = kdfCacheHit ? 0 : Math.max(0, Date.now() - tKdfStart);
+
+    const derived = deriveKeysFromTransformed(transformedKey);
+    masterKey = derived.mk;
+    hmacKeyBase = derived.hk;
 
     if (header.major === 4) {
       const offset = header.payloadOffset;
@@ -1476,25 +1689,76 @@ export async function loadVault(
         throw new VaultError('INTEGRITY_FAILURE', 'KDBX 4.x 外层头 SHA-256 校验失败，文件可能已损坏。');
       }
 
-      const hmacSeed = concatBytes(header.masterSeed, transformedKey, new Uint8Array([0x01]));
-      hmacKeyBase = crypto.sha512(hmacSeed);
-      wipeBytes(hmacSeed);
+      const verifyHeaderHmac = (hk: Uint8Array): boolean => {
+        const headerHmacKey = computeBlockHmacKey(hk, HEADER_HMAC_INDEX, crypto);
+        const actualHeaderHmac = crypto.hmacSha256(headerHmacKey, header.rawHeaderBytes);
+        wipeBytes(headerHmacKey);
+        return constantTimeEqual(storedHeaderHmac, actualHeaderHmac);
+      };
 
-      const headerHmacKey = computeBlockHmacKey(hmacKeyBase, HEADER_HMAC_INDEX, crypto);
-      const actualHeaderHmac = crypto.hmacSha256(headerHmacKey, header.rawHeaderBytes);
-      wipeBytes(headerHmacKey);
-      if (!constantTimeEqual(storedHeaderHmac, actualHeaderHmac)) {
-        throw new VaultError('INVALID_CREDENTIALS', '主密码或密钥文件不正确（头 HMAC 认证失败）。');
+      if (!verifyHeaderHmac(hmacKeyBase!)) {
+        // 若硬件 KDF 缓存意外失配，透明回退执行完整 KDF 再验一次
+        if (kdfCacheHit) {
+          kdfCacheHit = false;
+          wipeBytes(transformedKey);
+          wipeBytes(masterKey);
+          wipeBytes(hmacKeyBase);
+          const tFallback = Date.now();
+          transformedKey = await runKdf(compositeKey, header.kdf, crypto);
+          kdfMs = Math.max(0, Date.now() - tFallback);
+          const retry = deriveKeysFromTransformed(transformedKey);
+          masterKey = retry.mk;
+          hmacKeyBase = retry.hk;
+        }
+        if (!verifyHeaderHmac(hmacKeyBase!)) {
+          throw new VaultError('INVALID_CREDENTIALS', '主密码或密钥文件不正确（头 HMAC 认证失败）。');
+        }
       }
 
-      const encryptedPayload = readHmacBlockStream(fileBytes.subarray(offset + 64), hmacKeyBase, crypto);
-      const decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
-      const plainBytes =
-        header.compression === 'gzip' ? crypto.gzipDecompress(decrypted, KDBX_LIMITS.maxXmlBytes) : decrypted;
+      const tPayloadStart = Date.now();
+      let inner: ReturnType<typeof parseInnerHeader>;
+      let xmlText: string;
+      let usedNativePayload = false;
 
-      const inner = parseInnerHeader(plainBytes);
-      const xmlBytes = plainBytes.subarray(inner.xmlOffset);
-      const doc = parseSafeXml(decodeUtf8(xmlBytes), 'KeePassFile');
+      if (nativeFileSource && typeof crypto.decryptKdbx4FromPrivateFile === 'function') {
+        const unpacked = await crypto.decryptKdbx4FromPrivateFile({
+          relativePath: nativeFileSource.relativePath,
+          payloadStreamOffset: offset + 64,
+          cipher: header.cipher,
+          compressed: header.compression === 'gzip',
+          masterKey,
+          iv: header.encryptionIv,
+          hmacKeyBase: hmacKeyBase!,
+          maxPlainBytes: KDBX_LIMITS.maxXmlBytes,
+        });
+        inner = parseInnerHeader(unpacked.innerHeaderBytes);
+        xmlText = unpacked.xmlText;
+        usedNativePayload = true;
+      } else if (typeof crypto.decryptKdbx4Payload === 'function') {
+        const unpacked = await crypto.decryptKdbx4Payload({
+          cipher: header.cipher,
+          compressed: header.compression === 'gzip',
+          masterKey,
+          iv: header.encryptionIv,
+          hmacKeyBase: hmacKeyBase!,
+          hmacStreamBytes: fileBytes.subarray(offset + 64),
+          maxPlainBytes: KDBX_LIMITS.maxXmlBytes,
+        });
+        inner = parseInnerHeader(unpacked.innerHeaderBytes);
+        xmlText = unpacked.xmlText;
+        usedNativePayload = true;
+      } else {
+        const encryptedPayload = readHmacBlockStream(fileBytes.subarray(offset + 64), hmacKeyBase!, crypto);
+        const decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
+        const plainBytes =
+          header.compression === 'gzip' ? crypto.gzipDecompress(decrypted, KDBX_LIMITS.maxXmlBytes) : decrypted;
+        inner = parseInnerHeader(plainBytes);
+        xmlText = decodeUtf8(plainBytes.subarray(inner.xmlOffset));
+      }
+      const payloadMs = Math.max(0, Date.now() - tPayloadStart);
+
+      const tXmlStart = Date.now();
+      const doc = parseSafeXml(xmlText, 'KeePassFile');
       const streamProc = new ProtectedStreamProcessor(inner.cipher, inner.key, crypto);
       let secrets: Map<string, Uint8Array>;
       try {
@@ -1503,6 +1767,7 @@ export async function loadVault(
         streamProc.destroy();
         wipeBytes(inner.key);
       }
+      const xmlMs = Math.max(0, Date.now() - tXmlStart);
 
       const state: InternalState = {
         version: header.version,
@@ -1519,19 +1784,63 @@ export async function loadVault(
         binaries4: inner.binaries,
         dirty: false,
         locked: false,
+        biometricKdfCache: { kdfFingerprint, key: transformedKey.slice() },
+        lastUnlockTiming: {
+          kdfMs,
+          payloadMs,
+          xmlMs,
+          totalMs: Math.max(0, Date.now() - tStart),
+          fileBytes: nativeFileSource?.totalFileSize ?? fileBytes.byteLength,
+          kdfSummary: summarizeKdfParams(header.kdf),
+          nativeAccelerated: usedNativePayload || crypto.argon2Backend === 'ndk-c-neon',
+          kdfCacheHit,
+        },
       };
       return new KdbxVaultSession(state, crypto);
     } else {
       // KDBX 3.1
+      const tPayloadStart = Date.now();
       const encryptedPayload = fileBytes.subarray(header.payloadOffset);
-      const decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
+      let decrypted: Uint8Array;
+      try {
+        decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
+      } catch (err) {
+        if (kdfCacheHit) {
+          kdfCacheHit = false;
+          wipeBytes(transformedKey);
+          wipeBytes(masterKey);
+          const tFallback = Date.now();
+          transformedKey = await runKdf(compositeKey, header.kdf, crypto);
+          kdfMs = Math.max(0, Date.now() - tFallback);
+          masterKey = deriveKeysFromTransformed(transformedKey).mk;
+          decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
+        } else {
+          throw err;
+        }
+      }
       if (decrypted.length < 32 || !constantTimeEqual(decrypted.subarray(0, 32), header.streamStartBytes!)) {
-        throw new VaultError('INVALID_CREDENTIALS', '主密码或密钥文件不正确（KDBX 3.1 启动校验字节不匹配）。');
+        if (kdfCacheHit) {
+          kdfCacheHit = false;
+          wipeBytes(transformedKey);
+          wipeBytes(masterKey);
+          const tFallback = Date.now();
+          transformedKey = await runKdf(compositeKey, header.kdf, crypto);
+          kdfMs = Math.max(0, Date.now() - tFallback);
+          masterKey = deriveKeysFromTransformed(transformedKey).mk;
+          decrypted = await decryptCipherPayload(header.cipher, masterKey, header.encryptionIv, encryptedPayload, crypto);
+        }
+        if (decrypted.length < 32 || !constantTimeEqual(decrypted.subarray(0, 32), header.streamStartBytes!)) {
+          throw new VaultError('INVALID_CREDENTIALS', '主密码或密钥文件不正确（KDBX 3.1 启动校验字节不匹配）。');
+        }
       }
       const streamData = readHashedBlockStream(decrypted.subarray(32), crypto);
       const xmlBytes =
         header.compression === 'gzip' ? crypto.gzipDecompress(streamData, KDBX_LIMITS.maxXmlBytes) : streamData;
-      const doc = parseSafeXml(decodeUtf8(xmlBytes), 'KeePassFile');
+      const xmlText = decodeUtf8(xmlBytes);
+      const payloadMs = Math.max(0, Date.now() - tPayloadStart);
+
+      const tXmlStart = Date.now();
+      const doc = parseSafeXml(xmlText, 'KeePassFile');
 
       // 校验 Meta/HeaderHash（如存在）
       const metaEl = firstChildElement(doc.documentElement!, 'Meta');
@@ -1552,6 +1861,7 @@ export async function loadVault(
       } finally {
         streamProc.destroy();
       }
+      const xmlMs = Math.max(0, Date.now() - tXmlStart);
 
       const state: InternalState = {
         version: '3.1',
@@ -1567,6 +1877,17 @@ export async function loadVault(
         binaries4: [],
         dirty: false,
         locked: false,
+        biometricKdfCache: { kdfFingerprint, key: transformedKey.slice() },
+        lastUnlockTiming: {
+          kdfMs,
+          payloadMs,
+          xmlMs,
+          totalMs: Math.max(0, Date.now() - tStart),
+          fileBytes: nativeFileSource?.totalFileSize ?? fileBytes.byteLength,
+          kdfSummary: summarizeKdfParams(header.kdf),
+          nativeAccelerated: crypto.argon2Backend === 'ndk-c-neon',
+          kdfCacheHit,
+        },
       };
       return new KdbxVaultSession(state, crypto);
     }
@@ -1681,11 +2002,22 @@ export async function loadVaultWithEmptyPasswordProbe(
     password: string | null;
     keyFile?: Uint8Array;
     probeEmptyPasswordWithKeyFile?: boolean;
+    precomputedTransformedKey?: PrecomputedTransformedKey;
+    nativeFileSource?: { readonly relativePath: string; readonly totalFileSize: number };
   },
   crypto: CryptoProvider = createFallbackCryptoProvider(),
 ): Promise<{ vault: VaultModel; resolvedPasswordMode: 'password' | 'empty-password' | 'no-password' }> {
   const tryLoad = async (pwd: string | null): Promise<VaultModel> =>
-    loadVault(fileBytes, { password: pwd, keyFile: options.keyFile }, crypto);
+    loadVault(
+      fileBytes,
+      {
+        password: pwd,
+        keyFile: options.keyFile,
+        precomputedTransformedKey: options.precomputedTransformedKey,
+      },
+      crypto,
+      options.nativeFileSource,
+    );
 
   if (options.password !== null && options.password.length > 0) {
     const vault = await tryLoad(options.password);

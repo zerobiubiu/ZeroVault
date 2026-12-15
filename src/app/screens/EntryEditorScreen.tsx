@@ -4,12 +4,20 @@
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { encodeBase32, fromBase64, type TotpConfig } from '../../kdbx';
-import { getNativeStorage } from '../../native';
+import {
+  formatTotpUri,
+  fromBase64,
+  parseTotpInput,
+  type ParsedTotpItem,
+  type TotpSecretEncoding,
+  type TotpSourceFormat,
+} from '../../kdbx';
+import { getNativeQr, getNativeStorage } from '../../native';
 import { DEFAULT_PASSWORD_OPTIONS, generatePassword } from '../../security';
 import { useTheme } from '../../theme';
 import {
   AlertBanner,
+  Badge,
   Button,
   FormField,
   SectionHeader,
@@ -18,6 +26,7 @@ import {
 } from '../components/Primitives';
 import { ContentFrame, ScreenHeader, useSafeInsets } from '../components/SafeLayout';
 import { StrengthMeter } from '../components/StrengthMeter';
+import { TotpCard } from '../components/TotpCard';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
 
 const LEGACY_TOTP_KEYS = [
@@ -35,14 +44,31 @@ const LEGACY_TOTP_KEYS = [
 
 const TOTP_INTERNAL_KEYS = new Set<string>(['otp', ...LEGACY_TOTP_KEYS]);
 
-function formatTotpConfigAsUri(cfg: TotpConfig, fallbackLabel: string): string {
-  const label = encodeURIComponent(cfg.account || fallbackLabel || 'ZeroVault');
-  const params: string[] = [`secret=${encodeBase32(cfg.secret)}`];
-  if (cfg.issuer) params.push(`issuer=${encodeURIComponent(cfg.issuer)}`);
-  if (cfg.algorithm !== 'SHA1') params.push(`algorithm=${cfg.algorithm}`);
-  if (cfg.digits !== 6) params.push(`digits=${cfg.digits}`);
-  if (cfg.period !== 30) params.push(`period=${cfg.period}`);
-  return `otpauth://totp/${label}?${params.join('&')}`;
+const TOTP_ENCODING_OPTIONS: readonly { readonly value: TotpSecretEncoding; readonly label: string }[] = [
+  { value: 'auto', label: '自动' },
+  { value: 'base32', label: 'Base32' },
+  { value: 'base64', label: 'Base64' },
+  { value: 'hex', label: 'Hex (16进制)' },
+  { value: 'utf8', label: 'UTF-8' },
+];
+
+function formatSourceLabel(fmt: TotpSourceFormat): string {
+  switch (fmt) {
+    case 'otpauth-uri':
+      return 'otpauth://';
+    case 'google-migration':
+      return 'Google 迁移码';
+    case 'steam-uri':
+      return 'Steam Guard';
+    case 'base32':
+      return 'Base32';
+    case 'hex':
+      return 'Hex';
+    case 'base64':
+      return 'Base64';
+    case 'utf8':
+      return 'UTF-8';
+  }
 }
 
 interface EditableCustomField {
@@ -76,6 +102,7 @@ export function EntryEditorScreen({
     upsertEntry,
     addAttachment,
     removeAttachment,
+    copySensitive,
     runWithAutoLockSuspended,
     showToast,
   } = useVaultCoordinator();
@@ -97,7 +124,7 @@ export function EntryEditorScreen({
     const direct = readEntryField(existing.id, 'otp');
     if (direct) return direct;
     const cfg = readEntryTotp(existing.id);
-    return cfg ? formatTotpConfigAsUri(cfg, existing.username || existing.title) : '';
+    return cfg ? formatTotpUri(cfg, existing.username || existing.title) : '';
   }, [existing, readEntryField, readEntryTotp]);
 
   const [groupId, setGroupId] = useState(existing?.groupId ?? selectableGroups[0]?.id ?? '');
@@ -108,6 +135,12 @@ export function EntryEditorScreen({
   );
   const [url, setUrl] = useState(existing?.url ?? prefill?.url ?? '');
   const [totpUri, setTotpUri] = useState(initialTotp);
+  const [totpEncoding, setTotpEncoding] = useState<TotpSecretEncoding>('auto');
+  const [totpDigitsMode, setTotpDigitsMode] = useState<'6' | '8' | 'steam'>('6');
+  const [totpPeriod, setTotpPeriod] = useState<30 | 60>(30);
+  const [totpAlgorithm, setTotpAlgorithm] = useState<'SHA1' | 'SHA256' | 'SHA512'>('SHA1');
+  const [migrationCandidates, setMigrationCandidates] = useState<readonly ParsedTotpItem[]>([]);
+  const [qrBusy, setQrBusy] = useState(false);
   const [tagsText, setTagsText] = useState(existing ? existing.tags.join(', ') : '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [expires, setExpires] = useState(existing?.expires ?? false);
@@ -131,6 +164,80 @@ export function EntryEditorScreen({
   const [removedKeys, setRemovedKeys] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  const isRawSecretInput =
+    totpUri.trim().length > 0 && !/^otpauth(-migration)?:\/\//i.test(totpUri.trim());
+
+  const parsedTotpResult = useMemo(() => {
+    const trimmed = totpUri.trim();
+    if (!trimmed) return null;
+    return parseTotpInput(trimmed, {
+      encoding: totpEncoding,
+      algorithm: totpAlgorithm,
+      digits: totpDigitsMode === 'steam' ? 5 : totpDigitsMode === '8' ? 8 : 6,
+      period: totpPeriod,
+      encoder: totpDigitsMode === 'steam' ? 'steam' : 'default',
+      fallbackIssuer: title.trim() || undefined,
+      fallbackAccount: username.trim() || title.trim() || undefined,
+    });
+  }, [title, totpAlgorithm, totpDigitsMode, totpEncoding, totpPeriod, totpUri, username]);
+
+  const applyImportedTotpItem = (item: ParsedTotpItem) => {
+    setTotpUri(item.canonicalUri);
+    setMigrationCandidates([]);
+    if (!title.trim() && item.config.issuer) {
+      setTitle(item.config.issuer);
+    }
+    if (!username.trim() && item.config.account) {
+      setUsername(item.config.account);
+    }
+    showToast(`已导入 2FA（${formatSourceLabel(item.sourceFormat)}）`, 'success');
+  };
+
+  const handleQrTextImported = (qrText: string) => {
+    const parsed = parseTotpInput(qrText, {
+      encoding: 'auto',
+      fallbackIssuer: title.trim() || undefined,
+      fallbackAccount: username.trim() || title.trim() || undefined,
+    });
+    if (!parsed.ok) {
+      // 保留原始文本到输入框，方便用户手动切换编码或核对
+      setTotpUri(qrText.trim());
+      setMigrationCandidates([]);
+      showToast(parsed.error, 'warning');
+      return;
+    }
+    if (parsed.items.length === 1) {
+      applyImportedTotpItem(parsed.items[0]);
+      return;
+    }
+    setMigrationCandidates(parsed.items);
+    showToast(`检测到 ${parsed.items.length} 个 2FA 账号，请选择要绑定的项`, 'info');
+  };
+
+  const handleImportQr = async (mode: 'camera' | 'image') => {
+    const nativeQr = getNativeQr();
+    if (!nativeQr) {
+      showToast('当前环境不支持原生二维码识别，请直接粘贴密钥或 otpauth:// 链接', 'warning');
+      return;
+    }
+    setQrBusy(true);
+    try {
+      const res = await runWithAutoLockSuspended(() =>
+        mode === 'camera' ? nativeQr.scanQrCode() : nativeQr.decodeQrFromImage(),
+      );
+      if (res?.text) {
+        handleQrTextImported(res.text);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('取消') && !msg.includes('CANCELED')) {
+        showToast(msg, 'danger');
+      }
+    } finally {
+      setQrBusy(false);
+    }
+  };
 
   const handleQuickGenerate = () => {
     setPassword(generatePassword(DEFAULT_PASSWORD_OPTIONS, crypto));
@@ -167,8 +274,25 @@ export function EntryEditorScreen({
           deletedSet.add(f.originalKey);
         }
       }
+      // 校验并规范化 2FA 配置为标准 otpauth:// URI（保留 Steam/算法/位数/周期，确保跨软件 100% 互通）
+      let normalizedTotpUri = '';
+      if (totpUri.trim().length > 0) {
+        if (!parsedTotpResult || !parsedTotpResult.ok) {
+          setErrorText(parsedTotpResult?.error ?? '2FA 密钥格式无效，请检查后重试。');
+          setSaving(false);
+          return;
+        }
+        if (parsedTotpResult.items.length > 1) {
+          setMigrationCandidates(parsedTotpResult.items);
+          setErrorText('检测到多个 Google 迁移 2FA 账号，请先点选要绑定到当前条目的那一条。');
+          setSaving(false);
+          return;
+        }
+        normalizedTotpUri = parsedTotpResult.items[0].canonicalUri;
+      }
+
       // 若用户修改或清空了 TOTP，同步清理历史 KeePass/KeeTrayTOTP 兼容字段，统一规范到 otp
-      const totpChanged = totpUri.trim() !== initialTotp.trim();
+      const totpChanged = normalizedTotpUri !== initialTotp.trim();
       if (totpChanged) {
         for (const legacyKey of LEGACY_TOTP_KEYS) {
           deletedSet.add(legacyKey);
@@ -189,7 +313,7 @@ export function EntryEditorScreen({
         username: username.trim(),
         password,
         url: url.trim(),
-        totpUri: totpChanged || !existing ? totpUri.trim() : undefined,
+        totpUri: totpChanged || !existing ? normalizedTotpUri : undefined,
         tags: tagsText
           .split(/[,;，；]+/)
           .map((s) => s.trim())
@@ -288,13 +412,226 @@ export function EntryEditorScreen({
               placeholder="https://github.com"
               keyboardType="url"
             />
+          </SurfaceCard>
+
+          <SurfaceCard>
+            <SectionHeader title="双因素认证 (2FA)" />
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing['3'] }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="扫二维码"
+                  variant="secondary"
+                  compact
+                  loading={qrBusy}
+                  onPress={() => handleImportQr('camera')}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="相册识图"
+                  variant="secondary"
+                  compact
+                  disabled={qrBusy}
+                  onPress={() => handleImportQr('image')}
+                />
+              </View>
+              {totpUri.trim().length > 0 ? (
+                <Button
+                  label="清空"
+                  variant="ghost"
+                  compact
+                  onPress={() => {
+                    setTotpUri('');
+                    setMigrationCandidates([]);
+                  }}
+                />
+              ) : null}
+            </View>
+
             <FormField
-              label="TOTP (otpauth:// 或 Base32)"
+              label="密钥或链接（otpauth:// / Base32 / 32位Hex / Base64）"
               value={totpUri}
-              onChangeText={setTotpUri}
-              placeholder="otpauth://totp/..."
+              onChangeText={(text) => {
+                setTotpUri(text);
+                if (migrationCandidates.length > 0) setMigrationCandidates([]);
+              }}
+              placeholder="otpauth://totp/... 或粘贴密钥"
               monospace
             />
+
+            {isRawSecretInput ? (
+              <View style={{ gap: 10, marginTop: -6, marginBottom: spacing['3'] }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {TOTP_ENCODING_OPTIONS.map((opt) => {
+                    const selected = totpEncoding === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setTotpEncoding(opt.value)}
+                        style={{
+                          backgroundColor: selected ? colors.action : colors.surfaceSunken,
+                          borderRadius: radius.full,
+                          paddingHorizontal: 12,
+                          height: 30,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? colors.actionText : colors.textSecondary,
+                            fontSize: fontSize.xs,
+                            fontWeight: fontWeight.semibold,
+                          }}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {(['6', '8', 'steam'] as const).map((mode) => {
+                    const selected = totpDigitsMode === mode;
+                    const label = mode === 'steam' ? 'Steam 5位' : `${mode} 位`;
+                    return (
+                      <Pressable
+                        key={mode}
+                        onPress={() => setTotpDigitsMode(mode)}
+                        style={{
+                          backgroundColor: selected ? colors.actionSubtle : colors.surfaceSunken,
+                          borderRadius: radius.full,
+                          paddingHorizontal: 10,
+                          height: 28,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? colors.actionSubtleText : colors.textSecondary,
+                            fontSize: fontSize.xs,
+                            fontWeight: fontWeight.semibold,
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  {([30, 60] as const).map((sec) => {
+                    const selected = totpPeriod === sec;
+                    return (
+                      <Pressable
+                        key={sec}
+                        onPress={() => setTotpPeriod(sec)}
+                        style={{
+                          backgroundColor: selected ? colors.actionSubtle : colors.surfaceSunken,
+                          borderRadius: radius.full,
+                          paddingHorizontal: 10,
+                          height: 28,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? colors.actionSubtleText : colors.textSecondary,
+                            fontSize: fontSize.xs,
+                            fontWeight: fontWeight.semibold,
+                          }}
+                        >
+                          {sec}s
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                  {totpDigitsMode !== 'steam'
+                    ? (['SHA1', 'SHA256', 'SHA512'] as const).map((alg) => {
+                        const selected = totpAlgorithm === alg;
+                        return (
+                          <Pressable
+                            key={alg}
+                            onPress={() => setTotpAlgorithm(alg)}
+                            style={{
+                              backgroundColor: selected ? colors.actionSubtle : colors.surfaceSunken,
+                              borderRadius: radius.full,
+                              paddingHorizontal: 10,
+                              height: 28,
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: selected ? colors.actionSubtleText : colors.textSecondary,
+                                fontSize: fontSize.xs,
+                                fontWeight: fontWeight.semibold,
+                              }}
+                            >
+                              {alg}
+                            </Text>
+                          </Pressable>
+                        );
+                      })
+                    : null}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {migrationCandidates.length > 1 ? (
+              <View style={{ gap: 8, marginBottom: spacing['2'] }}>
+                <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
+                  选择要绑定的迁移账号（共 {migrationCandidates.length} 项）
+                </Text>
+                {migrationCandidates.map((item, idx) => (
+                  <Pressable
+                    key={`${item.canonicalUri}-${idx}`}
+                    onPress={() => applyImportedTotpItem(item)}
+                    style={{
+                      backgroundColor: colors.surfaceSunken,
+                      borderRadius: radius.md,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text numberOfLines={1} style={{ color: colors.text, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                        {item.config.issuer || item.config.account || `账号 #${idx + 1}`}
+                      </Text>
+                      {item.config.account ? (
+                        <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 }}>
+                          {item.config.account}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Badge label="导入" tone="info" />
+                  </Pressable>
+                ))}
+              </View>
+            ) : parsedTotpResult && parsedTotpResult.ok && parsedTotpResult.items.length === 1 ? (
+              <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  <Badge label={`已识别 · ${formatSourceLabel(parsedTotpResult.items[0].sourceFormat)}`} tone="success" />
+                  <Badge
+                    label={
+                      parsedTotpResult.items[0].config.encoder === 'steam'
+                        ? `Steam 5位 · ${parsedTotpResult.items[0].config.period}s`
+                        : `${parsedTotpResult.items[0].config.algorithm} · ${parsedTotpResult.items[0].config.digits}位 · ${parsedTotpResult.items[0].config.period}s`
+                    }
+                    tone="neutral"
+                  />
+                </View>
+                <TotpCard
+                  config={parsedTotpResult.items[0].config}
+                  onCopy={(code) => copySensitive(code, '2FA 验证码')}
+                />
+              </View>
+            ) : parsedTotpResult && !parsedTotpResult.ok ? (
+              <Text style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: -4 }}>
+                {parsedTotpResult.error}
+              </Text>
+            ) : null}
           </SurfaceCard>
 
           <SurfaceCard>

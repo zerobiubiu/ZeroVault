@@ -55,7 +55,7 @@ export function encodeUtf8(str: string): Uint8Array {
  */
 export function decodeUtf8(bytes: Uint8Array): string {
   const chunks: string[] = [];
-  let buf = '';
+  const codes: number[] = [];
   let i = 0;
   const len = bytes.length;
   // 跳过 UTF-8 BOM（兼容部分 Windows/KeePass XML 文件）
@@ -102,18 +102,18 @@ export function decodeUtf8(bytes: Uint8Array): string {
     }
 
     if (cp <= 0xffff) {
-      buf += String.fromCharCode(cp);
+      codes.push(cp);
     } else {
       const v = cp - 0x10000;
-      buf += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
+      codes.push(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
     }
 
-    if (buf.length >= 4096) {
-      chunks.push(buf);
-      buf = '';
+    if (codes.length >= 4096) {
+      chunks.push(String.fromCharCode.apply(null, codes));
+      codes.length = 0;
     }
   }
-  if (buf.length > 0) chunks.push(buf);
+  if (codes.length > 0) chunks.push(String.fromCharCode.apply(null, codes));
   return chunks.join('');
 }
 
@@ -166,24 +166,38 @@ export function fromHex(hex: string): Uint8Array {
 }
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_CHAR_CODES = new Uint8Array(64);
 const BASE64_LOOKUP = new Int16Array(128).fill(-1);
 for (let i = 0; i < BASE64_CHARS.length; i++) {
-  BASE64_LOOKUP[BASE64_CHARS.charCodeAt(i)] = i;
+  const code = BASE64_CHARS.charCodeAt(i);
+  BASE64_CHAR_CODES[i] = code;
+  BASE64_LOOKUP[code] = i;
 }
 
 export function toBase64(bytes: Uint8Array): string {
-  let out = '';
   const len = bytes.length;
+  if (len === 0) return '';
+  const chunks: string[] = [];
+  const codes: number[] = [];
   for (let i = 0; i < len; i += 3) {
     const b0 = bytes[i];
     const b1 = i + 1 < len ? bytes[i + 1] : 0;
     const b2 = i + 2 < len ? bytes[i + 2] : 0;
-    out += BASE64_CHARS[(b0 >> 2) & 0x3f];
-    out += BASE64_CHARS[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0f)];
-    out += i + 1 < len ? BASE64_CHARS[((b1 & 0x0f) << 2) | ((b2 >> 6) & 0x03)] : '=';
-    out += i + 2 < len ? BASE64_CHARS[b2 & 0x3f] : '=';
+    codes.push(
+      BASE64_CHAR_CODES[(b0 >> 2) & 0x3f],
+      BASE64_CHAR_CODES[((b0 & 0x03) << 4) | ((b1 >> 4) & 0x0f)],
+      i + 1 < len ? BASE64_CHAR_CODES[((b1 & 0x0f) << 2) | ((b2 >> 6) & 0x03)] : 61,
+      i + 2 < len ? BASE64_CHAR_CODES[b2 & 0x3f] : 61,
+    );
+    if (codes.length >= 16384) {
+      chunks.push(String.fromCharCode.apply(null, codes));
+      codes.length = 0;
+    }
   }
-  return out;
+  if (codes.length > 0) {
+    chunks.push(String.fromCharCode.apply(null, codes));
+  }
+  return chunks.join('');
 }
 
 export function fromBase64(input: string): Uint8Array {

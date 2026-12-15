@@ -242,6 +242,28 @@ export class WebDavClient {
     }
   }
 
+  /**
+   * 轻量 HEAD 探测远端 ETag：
+   * - 命中相同 ETag 可直接跳过整库 GET 下载（兼容忽略 If-None-Match 的服务端如部分坚果云节点）；
+   * - 405/501 或无 ETag 时返回 unsupported，调用方回退标准 GET；
+   * - 401/403 或网络中断立即抛错，避免再空等一次完整 GET 超时。
+   */
+  async probeEtag(
+    url: string,
+    options: WebDavRequestOptions = {},
+  ): Promise<{ readonly kind: 'etag'; readonly etag: string } | { readonly kind: 'missing' } | { readonly kind: 'unsupported' }> {
+    const response = await this.send(url, 'HEAD', {}, undefined, undefined, options);
+    if (response.status === 404) {
+      return { kind: 'missing' };
+    }
+    if (response.status === 405 || response.status === 501) {
+      return { kind: 'unsupported' };
+    }
+    this.assertOk(response);
+    const etag = parseEtagHeader(response.getHeader('etag'));
+    return etag ? { kind: 'etag', etag } : { kind: 'unsupported' };
+  }
+
   async testConnection(url: string, options: WebDavRequestOptions = {}): Promise<{ ok: boolean; status: number }> {
     const response = await this.send(url, 'HEAD', {}, undefined, undefined, options);
     if (response.status === 401 || response.status === 403) {

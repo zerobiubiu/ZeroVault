@@ -13,9 +13,16 @@ export type InnerStreamCipher = 'none' | 'salsa20' | 'chacha20';
  * - password === null 表示「无密码组件」（仅密钥文件模式）
  * - password === '' 表示「显式空密码组件」（允许无密钥文件纯空密码，或空密码 + 密钥文件）
  */
+export interface PrecomputedTransformedKey {
+  readonly kdfFingerprint: string;
+  readonly key: Uint8Array;
+}
+
 export interface VaultCredentials {
   readonly password: string | null;
   readonly keyFile?: Uint8Array;
+  /** 可选：来自生物识别硬件封包的 KDF 派生缓存（仅当 KDF 指纹完全匹配时生效，失配自动回退完整 KDF） */
+  readonly precomputedTransformedKey?: PrecomputedTransformedKey;
 }
 
 export interface KdbxKdfParams {
@@ -198,6 +205,17 @@ export interface TotpCodeResult {
  * - Android 运行时由 Kotlin 原生安全模块实现（硬件/JVM 加速）
  * - Node / Vitest 与回退环境由 crypto-fallback.ts（@noble/* + pako）实现
  */
+export interface VaultUnlockTiming {
+  readonly kdfMs: number;
+  readonly payloadMs: number;
+  readonly xmlMs: number;
+  readonly totalMs: number;
+  readonly fileBytes: number;
+  readonly kdfSummary: string;
+  readonly nativeAccelerated: boolean;
+  readonly kdfCacheHit?: boolean;
+}
+
 export interface CryptoProvider {
   readonly name: string;
   randomBytes(length: number): Uint8Array;
@@ -226,6 +244,36 @@ export interface CryptoProvider {
   chacha20Keystream(key32: Uint8Array, nonce12: Uint8Array, length: number): Uint8Array;
   gzipCompress(data: Uint8Array): Uint8Array;
   gzipDecompress(data: Uint8Array, maxBytes: number): Uint8Array;
+  /** 可选原生热路径：单次原生调用完成 KDBX 4.x HMAC 块校验 + 解密 + Gzip 解压 + 严格 UTF-8 解码 */
+  decryptKdbx4Payload?(params: {
+    cipher: KdbxCipher;
+    compressed: boolean;
+    masterKey: Uint8Array;
+    iv: Uint8Array;
+    hmacKeyBase: Uint8Array;
+    hmacStreamBytes: Uint8Array;
+    maxPlainBytes: number;
+  }): Promise<{ readonly innerHeaderBytes: Uint8Array; readonly xmlText: string }>;
+  /** 原生零拷贝直读私有沙盒缓存的 KDBX 文件头与硬件 SHA-256（免整库 Base64 往返） */
+  readPrivateKdbxHeaderAndHash?(relativePath: string): Promise<{
+    readonly fileSize: number;
+    readonly sha256Hex: string;
+    readonly major: number;
+    readonly payloadOffset: number;
+    readonly headerAndCheckBytes: Uint8Array | null;
+  } | null>;
+  /** 原生直读私有沙盒缓存的 KDBX 4.x 密文并完成 HMAC/解密/Gzip/UTF-8 解码 */
+  decryptKdbx4FromPrivateFile?(params: {
+    relativePath: string;
+    payloadStreamOffset: number;
+    cipher: KdbxCipher;
+    compressed: boolean;
+    masterKey: Uint8Array;
+    iv: Uint8Array;
+    hmacKeyBase: Uint8Array;
+    maxPlainBytes: number;
+  }): Promise<{ readonly innerHeaderBytes: Uint8Array; readonly xmlText: string }>;
+  readonly argon2Backend?: string;
 }
 
 export interface VaultModel {
@@ -236,6 +284,7 @@ export interface VaultModel {
   readonly dirty: boolean;
   readonly recycleBinEnabled: boolean;
   readonly recycleBinId: string | null;
+  readonly lastUnlockTiming?: VaultUnlockTiming;
   listGroups(): readonly VaultGroup[];
   listEntries(options?: { includeRecycled?: boolean }): readonly VaultEntrySummary[];
   getEntry(id: string): VaultEntry;
@@ -262,6 +311,16 @@ export interface VaultModel {
   changeCredentials(credentials: VaultCredentials): void;
   /** 导出完整 KDBX 加密二进制字节 */
   serialize(): Promise<Uint8Array>;
+  /** 导出当前会话的 KDF 派生键副本（仅用于写入 BiometricPrompt StrongBox/TEE 硬件封包） */
+  exportBiometricKdfCache?(): PrecomputedTransformedKey | null;
+  /** 单遍 O(N) 导出可自动填充的非回收站条目（供 Android Autofill 后台异步同步，避免 O(N²) 查树阻塞） */
+  exportAutofillEntries?(): readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly username: string;
+    readonly password: string;
+    readonly url: string;
+  }[];
   /** 事务副本：用于写入/同步失败时回滚 */
   fork(): VaultModel;
   /** 擦除内存敏感字节并锁定会话 */

@@ -2,6 +2,31 @@
 
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范，版本号以根 `package.json#version` 为单一事实来源。
 
+## [0.3.1] - 未发布（开发中）
+
+### 优化
+
+- **KDBX 解锁全链路极速优化（生物识别 0ms KDF 硬件缓存 + ARMv8 NEON Argon2 + 原生 KDBX 4.x 解密管线）**：
+  - **生物识别硬件 0ms KDF 缓存**：将绑定 KDF 盐与参数指纹的派生键随现有主凭据一并封入 Android StrongBox/TEE `BiometricPrompt` 硬件密文包，只读指纹解锁跳过重复 Argon2 运算直降 50~100 倍；当 `.kdbx` 被任何设备重新保存生成新盐时自动透明回退完整 KDF；设置页提供一键「刷新极速解锁缓存」与毫秒级分段耗时诊断；
+  - **ARMv8 NEON Argon2 与持久化线程池**：为 `arm64-v8a` 实现 128-bit NEON SIMD `fill_block`、内存屏障高效清零与跨 slice 持久化 `pthread` 线程池；
+  - **KDBX 4.x 原生热路径与单遍零明文摘要扫描**：新增原生零拷贝直读私有缓存（`readPrivateKdbxHeaderAndHash` / `decryptKdbx4FromPrivateFile`）与硬件 SHA-256，解锁与后台同步全程消除整库 Base64 跨桥往返与纯 JS SHA-256；单次原生调用完成 HMAC-SHA256 块流校验、对称解密、`libz` Gzip 解压与 ART 原生严格 UTF-8 解码；`buildSummary` 与 Autofill 同步升级为单遍 $O(N)$ 扫描并将 Autofill 推迟至首帧渲染后异步执行。
+- **2FA / TOTP 全面增强（离线扫码、相册识图与多编码解析）**：
+  - 新增纯离线 Android 原生二维码扫描页（CameraX + ZXing Core，零 GMS 依赖、默认开启 `FLAG_SECURE`、支持深色反色二维码与手电筒）以及无需存储权限的「相册识图」二维码导入；
+  - 完整支持标准 `otpauth://totp|steam/...`、Google Authenticator 多账号迁移码 `otpauth-migration://offline?data=...`、Base32（含短码/32位/空格/连字符）、32/40/64 位十六进制（Hex）、Base64/Base64URL 与 UTF-8 密钥解析；
+  - 编辑页升级为独立「双因素认证 (2FA)」卡片，支持手动切换编码与算法/位数/周期/Steam 参数、Google 迁移多账号挑选与当场实时验证码预览，保存时统一规范化为标准跨端 `otpauth://` URI。
+- **WebDAV 密码库秒开与实时同步架构**：
+  - **解锁页提前预拉取**：打开解锁页时在用户输入密码/按指纹的空档提前在后台静默检查远端更新；
+  - **本地缓存秒开 + 解锁后后台热刷新**：本地已有离线加密 `.kdbx` 副本时直接解密进列表（零网络等待），后台同步在顶部以「同步中…」轻状态进行，发现远端新版自动热刷新并提示、发现离线修改自动补推、发现双端变更立即进入冲突合并；
+  - **远程 `.key` 密钥文件优先读本地 Keystore 缓存**：毫秒级读取，仅当缺失或解密失败时回源刷新；
+  - **轻量 `HEAD` ETag 预检与回前台静默刷新**：命中相同 ETag 直接跳过整库下载（兼容忽略 `If-None-Match` 的 WebDAV 服务端），切回前台超 30 秒自动静默检查更新。
+
+### 修复
+
+- 修复 Android 生物识别硬件加解密在真机上触发 `javax.crypto.IllegalBlockSizeException` 与旧版封包触发 `Keystore code: -30 (VERIFICATION_FAILED)` 的双重缺陷：
+  1. 将 `cipher.updateAAD(...)` 从 `BiometricPrompt.authenticate(...)` 之前移至 `onAuthenticationSucceeded` 硬件授权完成后执行，避免未授权的 Keymaster `CryptoObject` 句柄失效；
+  2. 修正生物识别密钥 AAD 版本判定条件（由误命中 `zv_bio_vault_*` 中 `_v` 的 `contains("_v")` 改为严格正则 `^zv_bio_.+_v\d{10,}$` 抽离为 `BiometricAliasPolicy` 并补充 JVM 单元测试），彻底恢复 `0.1.3` 旧版无 AAD 生物识别封包的无损解封兼容；
+  3. 为设备级 Keystore 密钥增加锁屏检测与 TEE 自动回退，并将 `AEADBadTagException` / `VERIFICATION_FAILED` 等 Keystore 底层异常统一映射为简洁中文指引。
+
 ## [0.3.0] - 未发布（开发中）
 
 ### 新增与性能升级

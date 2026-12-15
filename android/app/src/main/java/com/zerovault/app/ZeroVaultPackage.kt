@@ -6,6 +6,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.uimanager.ViewManager
 import com.zerovault.app.crypto.NativeCryptoModule
 import com.zerovault.app.network.WebDavNativeModule
+import com.zerovault.app.qr.QrScannerModule
 import com.zerovault.app.security.BiometricKeystoreModule
 import com.zerovault.app.storage.SafStorageModule
 
@@ -18,6 +19,7 @@ class ZeroVaultPackage : ReactPackage {
     BiometricKeystoreModule(reactContext),
     SafStorageModule(reactContext),
     WebDavNativeModule(reactContext),
+    QrScannerModule(reactContext),
   )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()

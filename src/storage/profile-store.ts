@@ -162,6 +162,11 @@ export class VaultProfileStore {
     return next;
   }
 
+  /** 返回离线缓存 .kdbx 在应用私有沙盒内的相对路径（供原生零拷贝直读） */
+  getCachedVaultRelativePath(vaultId: string): string {
+    return vaultCachePath(vaultId);
+  }
+
   /** 读写加密后的 .kdbx 离线工作副本（文件本身已是 KDBX 强加密密文） */
   async readCachedVaultBytes(vaultId: string): Promise<Uint8Array | null> {
     const b64 = await this.deps.storage.readPrivateFileBase64(vaultCachePath(vaultId));

@@ -63,6 +63,33 @@ export interface NativeCryptoBridge {
     ivB64: string,
     dataB64: string,
   ): Promise<string>;
+  decryptKdbx4Payload?(
+    cipherName: string,
+    compressed: boolean,
+    masterKeyB64: string,
+    ivB64: string,
+    hmacKeyBaseB64: string,
+    hmacStreamB64: string,
+    maxPlainBytes: number,
+  ): Promise<{ readonly innerHeaderB64: string; readonly xmlText: string }>;
+  readPrivateKdbxHeaderAndHash?(relativePath: string): Promise<{
+    readonly fileSize: number;
+    readonly sha256Hex: string;
+    readonly major: number;
+    readonly payloadOffset: number;
+    readonly headerAndCheckB64: string | null;
+  } | null>;
+  decryptKdbx4FromPrivateFile?(
+    relativePath: string,
+    payloadStreamOffset: number,
+    cipherName: string,
+    compressed: boolean,
+    masterKeyB64: string,
+    ivB64: string,
+    hmacKeyBaseB64: string,
+    maxPlainBytes: number,
+  ): Promise<{ readonly innerHeaderB64: string; readonly xmlText: string }>;
+  getArgon2BackendSync?(): string;
 }
 
 export interface NativeBiometricBridge {
@@ -112,6 +139,15 @@ export interface SystemWindowInsets {
   readonly bottom: number;
   readonly left: number;
   readonly right: number;
+}
+
+export interface QrScanResult {
+  readonly text: string;
+}
+
+export interface NativeQrBridge {
+  scanQrCode(): Promise<QrScanResult>;
+  decodeQrFromImage(): Promise<QrScanResult>;
 }
 
 export interface NativeStorageBridge {

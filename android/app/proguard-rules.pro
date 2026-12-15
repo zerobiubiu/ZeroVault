@@ -11,9 +11,15 @@
     native <methods>;
 }
 
-# 2. 保留 Android 系统组件（AutofillService 与认证页）
+# 2. 保留 Android 系统组件（AutofillService、认证页与二维码扫描页）
 -keep class com.zerovault.app.autofill.ZeroVaultAutofillService { *; }
 -keep class com.zerovault.app.autofill.AutofillAuthActivity { *; }
+-keep class com.zerovault.app.qr.QrScannerActivity { *; }
+
+# 5. 保留 CameraX 与 ZXing QR 核心类
+-keep class androidx.camera.** { *; }
+-dontwarn androidx.camera.**
+-keep class com.google.zxing.qrcode.** { *; }
 
 # 3. 保留 BouncyCastle 与 OkHttp 反射/加密提供者必需类
 -keep class org.bouncycastle.crypto.** { *; }

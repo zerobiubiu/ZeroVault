@@ -1,11 +1,14 @@
 package com.zerovault.app.security
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -24,15 +27,30 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.ProviderException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * 生物识别 Keystore 别名策略（抽离为纯函数便于 JVM 单元测试覆盖防回归）。
+ */
+internal object BiometricAliasPolicy {
+  private val VERSIONED_ALIAS_REGEX = Regex("^zv_bio_.+_v\\d{10,}$")
+
+  /**
+   * 仅将带时间戳版本后缀（`_v<10+位数字>`）的密钥识别为启用 GCM AAD 的 v2 密钥；
+   * 严禁使用 `contains("_v")`，否则会误命中旧版 0.1.3 别名 `zv_bio_vault_<id>` 中的 `_vault_`。
+   */
+  fun isVersionedAadAlias(fullAlias: String): Boolean = VERSIONED_ALIAS_REGEX.matches(fullAlias)
+}
 
 /**
  * ZeroVault 硬件安全与生物识别模块：
@@ -89,7 +107,21 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
     return KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
   }
 
-  private fun createHardwareAesKey(fullAlias: String, requireBiometric: Boolean): Pair<SecretKey, Boolean> {
+  private fun isDeviceKeyguardSecure(): Boolean {
+    return try {
+      val km = reactContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+      km?.isDeviceSecure == true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun createHardwareAesKey(
+    fullAlias: String,
+    requireBiometric: Boolean,
+    allowUnlockedDeviceFlag: Boolean = true,
+    allowStrongBox: Boolean = true,
+  ): Pair<SecretKey, Boolean> {
     val keyStore = loadKeyStore()
     if (keyStore.containsAlias(fullAlias)) {
       keyStore.deleteEntry(fullAlias)
@@ -111,8 +143,8 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
           builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         }
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        // 未绑定生物识别的设备级硬件密钥仍强制要求设备处于解锁态
+      } else if (allowUnlockedDeviceFlag && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isDeviceKeyguardSecure()) {
+        // 仅在设备已启用系统锁屏保护时要求解锁态访问，避免无锁屏设备触发 Keymaster 异常
         builder.setUnlockedDeviceRequired(true)
       }
 
@@ -123,7 +155,7 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
     }
 
     val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-    if (hasStrongBoxHardware()) {
+    if (allowStrongBox && hasStrongBoxHardware()) {
       try {
         keyGen.init(buildSpec(useStrongBox = true))
         return keyGen.generateKey() to true
@@ -135,6 +167,25 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
     }
     keyGen.init(buildSpec(useStrongBox = false))
     return keyGen.generateKey() to false
+  }
+
+  private fun formatCryptoFailureMessage(err: Throwable, fallback: String): String {
+    val causeText = generateSequence(err) { it.cause }
+      .mapNotNull { it.message?.takeIf { m -> m.isNotBlank() } }
+      .joinToString(" | ")
+    val lower = causeText.lowercase()
+    return when {
+      err is KeyPermanentlyInvalidatedException || lower.contains("permanently invalidated") ->
+        "系统生物特征已变更，硬件密钥已自动吊销，请改用主密码解锁并在设置中重新启用生物识别。"
+      err is UserNotAuthenticatedException || lower.contains("not authenticated") || lower.contains("device locked") ->
+        "硬件密钥尚未通过当前生物识别授权（可能是系统安全芯片会话过期），请改用主密码解锁并在设置中重新开启生物识别。"
+      err is IllegalBlockSizeException ->
+        "硬件安全芯片加解密校验失败（Keystore 会话不可用），请改用主密码解锁并在设置中重新开启生物识别。"
+      err is AEADBadTagException || lower.contains("verification_failed") || lower.contains("mac verification failed") ->
+        "硬件密文完整性校验失败（密钥与封包版本不匹配），请改用主密码解锁并在设置中重新开启生物识别。"
+      causeText.isNotBlank() -> "$fallback：$causeText"
+      else -> fallback
+    }
   }
 
   private fun getOrCreateDeviceKey(fullAlias: String): SecretKey {
@@ -225,8 +276,8 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
 
         val (secretKey, strongBox) = createHardwareAesKey(newAlias, requireBiometric = true)
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        // 关键约束：BiometricPrompt 认证完成前只能执行 cipher.init，严禁提前调用 updateAAD，否则 Keymaster 会抛 IllegalBlockSizeException
         cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-        cipher.updateAAD(newAlias.toByteArray(Charsets.UTF_8))
 
         withContext(Dispatchers.Main) {
           if (activity.isFinishing || activity.isDestroyed) {
@@ -256,6 +307,8 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
                   val authedCipher = result.cryptoObject?.cipher
                     ?: throw IllegalStateException("系统未返回硬件认证后的 CryptoObject")
                   val plainBytes = plaintext ?: throw IllegalStateException("明文缓冲已释放")
+                  // 在硬件生物识别授权完成后再写入 AAD 并执行 doFinal
+                  authedCipher.updateAAD(newAlias.toByteArray(Charsets.UTF_8))
                   val ciphertext = authedCipher.doFinal(plainBytes)
                   val iv = authedCipher.iv
                   val payload = Arguments.createMap().apply {
@@ -270,7 +323,11 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
                   finishResolve(payload)
                 } catch (e: Exception) {
                   scope.launch { deleteAliasSilently(newAlias) }
-                  finishReject("BIOMETRIC_SEAL_FAILED", e.message, e)
+                  finishReject(
+                    "BIOMETRIC_SEAL_FAILED",
+                    formatCryptoFailureMessage(e, "生物识别硬件封包失败"),
+                    e,
+                  )
                 } finally {
                   plaintext?.fill(0)
                 }
@@ -297,7 +354,7 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
       } catch (e: Exception) {
         plaintext?.fill(0)
         stagedAlias?.let { deleteAliasSilently(it) }
-        finishReject("BIOMETRIC_INIT_ERROR", e.message, e)
+        finishReject("BIOMETRIC_INIT_ERROR", formatCryptoFailureMessage(e, "生物识别初始化失败"), e)
       }
     }
   }
@@ -357,13 +414,11 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
           return@launch
         }
 
-        val useAad = fullAlias.contains("_v")
+        val useAad = BiometricAliasPolicy.isVersionedAadAlias(fullAlias)
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
         try {
+          // 认证完成前严禁调用 updateAAD，必须留待 onAuthenticationSucceeded 内执行
           cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-          if (useAad) {
-            cipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
-          }
         } catch (invalidated: KeyPermanentlyInvalidatedException) {
           keyStore.deleteEntry(fullAlias)
           finishReject("KEY_INVALIDATED", "系统生物特征已变更，硬件密钥已自动吊销，请使用主密码重新绑定", invalidated)
@@ -394,10 +449,17 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
                 try {
                   val authedCipher = result.cryptoObject?.cipher
                     ?: throw IllegalStateException("系统未返回硬件认证后的 CryptoObject")
+                  if (useAad) {
+                    authedCipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
+                  }
                   plain = authedCipher.doFinal(ciphertext)
                   finishResolve(Base64.encodeToString(plain, Base64.NO_WRAP))
                 } catch (e: Exception) {
-                  finishReject("BIOMETRIC_UNSEAL_FAILED", e.message, e)
+                  finishReject(
+                    "BIOMETRIC_UNSEAL_FAILED",
+                    formatCryptoFailureMessage(e, "生物识别硬件解封失败"),
+                    e,
+                  )
                 } finally {
                   plain?.fill(0)
                 }
@@ -420,7 +482,7 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
           prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
         }
       } catch (e: Exception) {
-        finishReject("BIOMETRIC_UNSEAL_INIT_ERROR", e.message, e)
+        finishReject("BIOMETRIC_UNSEAL_INIT_ERROR", formatCryptoFailureMessage(e, "生物识别解封初始化失败"), e)
       }
     }
   }
@@ -432,19 +494,37 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
       try {
         plain = Base64.decode(plaintextB64, Base64.NO_WRAP)
         val fullAlias = sanitizeAlias(DEVICE_PREFIX, alias)
-        val key = getOrCreateDeviceKey(fullAlias)
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        cipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
-        val encrypted = cipher.doFinal(plain)
+        val (ivBytes, encrypted) = try {
+          val key = getOrCreateDeviceKey(fullAlias)
+          val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+          cipher.init(Cipher.ENCRYPT_MODE, key)
+          cipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
+          cipher.iv to cipher.doFinal(plain)
+        } catch (e: Exception) {
+          if (e is IllegalBlockSizeException || e is UserNotAuthenticatedException || e is ProviderException) {
+            // 部分 ROM 对 setUnlockedDeviceRequired / StrongBox 存在兼容缺陷，安全回退至标准 TEE 设备密钥
+            val (fallbackKey, _) = createHardwareAesKey(
+              fullAlias = fullAlias,
+              requireBiometric = false,
+              allowUnlockedDeviceFlag = false,
+              allowStrongBox = false,
+            )
+            val fallbackCipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+            fallbackCipher.init(Cipher.ENCRYPT_MODE, fallbackKey)
+            fallbackCipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
+            fallbackCipher.iv to fallbackCipher.doFinal(plain)
+          } else {
+            throw e
+          }
+        }
         val out = Arguments.createMap().apply {
-          putString("ivB64", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+          putString("ivB64", Base64.encodeToString(ivBytes, Base64.NO_WRAP))
           putString("ciphertextB64", Base64.encodeToString(encrypted, Base64.NO_WRAP))
           putInt("version", 2)
         }
         promise.resolve(out)
       } catch (e: Exception) {
-        promise.reject("DEVICE_SEAL_FAILED", e.message, e)
+        promise.reject("DEVICE_SEAL_FAILED", formatCryptoFailureMessage(e, "设备硬件封包失败"), e)
       } finally {
         plain?.fill(0)
       }
@@ -467,20 +547,20 @@ class BiometricKeystoreModule(private val reactContext: ReactApplicationContext)
         require(iv.size == GCM_IV_BYTES) { "GCM IV 长度无效" }
         val ciphertext = Base64.decode(ciphertextB64, Base64.NO_WRAP)
 
-        // 先按 v2（带 AAD）解封，若为旧版 v1 信封则兼容回退无 AAD 解封
+        // 先按 v2（带 AAD）解封，若为旧版 v1 信封或厂商 Keymaster 差异则兼容回退无 AAD 解封
         plain = try {
           val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
           cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
           cipher.updateAAD(fullAlias.toByteArray(Charsets.UTF_8))
           cipher.doFinal(ciphertext)
-        } catch (_: AEADBadTagException) {
+        } catch (_: GeneralSecurityException) {
           val legacyCipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
           legacyCipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
           legacyCipher.doFinal(ciphertext)
         }
         promise.resolve(Base64.encodeToString(plain, Base64.NO_WRAP))
       } catch (e: Exception) {
-        promise.reject("DEVICE_UNSEAL_FAILED", e.message, e)
+        promise.reject("DEVICE_UNSEAL_FAILED", formatCryptoFailureMessage(e, "设备硬件解封失败"), e)
       } finally {
         plain?.fill(0)
       }

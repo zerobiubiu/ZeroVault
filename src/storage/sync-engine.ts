@@ -53,19 +53,57 @@ export async function pullWebDavVault(params: {
   url: string;
   syncMeta: VaultSyncMeta;
   localBytes: Uint8Array | null;
+  /** 可选：来自原生硬件 SHA-256 的本地文件哈希，允许在不将整库读入 JS 内存时完成 HEAD 同步校验 */
+  localHashOverride?: string | null;
   credentials?: WebDavCredentials;
   allowInsecureHttp?: boolean;
+  timeoutMs?: number;
   crypto?: CryptoProvider;
 }): Promise<PullOutcome> {
   const crypto = params.crypto ?? createFallbackCryptoProvider();
-  const localHash = params.localBytes ? hashBytes(params.localBytes, crypto) : params.syncMeta.localHash;
+  const hasLocalCopy = params.localBytes !== null || Boolean(params.localHashOverride);
+  const localHash =
+    params.localHashOverride ?? (params.localBytes ? hashBytes(params.localBytes, crypto) : params.syncMeta.localHash);
   const localDirty = params.syncMeta.baseHash !== null && localHash !== null && localHash !== params.syncMeta.baseHash;
   const now = new Date().toISOString();
-
-  const download = await params.client.getFile(params.url, params.syncMeta.baseEtag, {
+  const reqOpts = {
     credentials: params.credentials,
     allowInsecureHttp: params.allowInsecureHttp,
-  });
+    timeoutMs: params.timeoutMs,
+  };
+
+  // 持有基准 ETag 且本地已有副本时，先走 0 字节轻量 HEAD 探测，避免忽略 If-None-Match 的服务端重复下发整库
+  if (params.syncMeta.baseEtag && hasLocalCopy) {
+    const probed = await params.client.probeEtag(params.url, reqOpts);
+    if (probed.kind === 'missing') {
+      throw new StorageError('not-found', '远程 WebDAV 上的 KDBX 数据库文件不存在。', 404);
+    }
+    if (probed.kind === 'etag' && probed.etag === params.syncMeta.baseEtag) {
+      if (localDirty) {
+        return {
+          kind: 'local-ahead',
+          syncMeta: {
+            ...params.syncMeta,
+            baseEtag: probed.etag,
+            localHash,
+            state: 'dirty',
+          },
+        };
+      }
+      return {
+        kind: 'up-to-date',
+        syncMeta: {
+          ...params.syncMeta,
+          baseEtag: probed.etag,
+          localHash,
+          lastSyncedAt: now,
+          state: 'clean',
+        },
+      };
+    }
+  }
+
+  const download = await params.client.getFile(params.url, params.syncMeta.baseEtag, reqOpts);
 
   if (download.kind === 'missing') {
     throw new StorageError('not-found', '远程 WebDAV 上的 KDBX 数据库文件不存在。', 404);

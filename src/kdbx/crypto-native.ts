@@ -16,9 +16,13 @@ export function createRuntimeCryptoProvider(): CryptoProvider {
     return fallback;
   }
 
+  const argon2Backend =
+    typeof native.getArgon2BackendSync === 'function' ? native.getArgon2BackendSync() : 'android-native';
+
   return {
     ...fallback,
-    name: 'android-native-bouncycastle',
+    name: 'android-native-accelerated',
+    argon2Backend,
 
     async argon2(params): Promise<Uint8Array> {
       const pwdB64 = toBase64(params.password);
@@ -87,5 +91,78 @@ export function createRuntimeCryptoProvider(): CryptoProvider {
       }
       return out;
     },
+
+    ...(typeof native.decryptKdbx4Payload === 'function'
+      ? {
+          async decryptKdbx4Payload(params) {
+            try {
+              const res = await native.decryptKdbx4Payload!(
+                params.cipher,
+                params.compressed,
+                toBase64(params.masterKey),
+                toBase64(params.iv),
+                toBase64(params.hmacKeyBase),
+                toBase64(params.hmacStreamBytes),
+                params.maxPlainBytes,
+              );
+              return {
+                innerHeaderBytes: fromBase64(res.innerHeaderB64),
+                xmlText: res.xmlText,
+              };
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              if (msg.includes('HMAC')) {
+                throw new VaultError('INTEGRITY_FAILURE', msg, { cause: err });
+              }
+              throw new VaultError('INVALID_CREDENTIALS', `原生 KDBX 4.x 解密失败：${msg}`, { cause: err });
+            }
+          },
+        }
+      : {}),
+
+    ...(typeof native.readPrivateKdbxHeaderAndHash === 'function'
+      ? {
+          async readPrivateKdbxHeaderAndHash(relativePath: string) {
+            const res = await native.readPrivateKdbxHeaderAndHash!(relativePath);
+            if (!res) return null;
+            return {
+              fileSize: res.fileSize,
+              sha256Hex: res.sha256Hex,
+              major: res.major,
+              payloadOffset: res.payloadOffset,
+              headerAndCheckBytes: res.headerAndCheckB64 ? fromBase64(res.headerAndCheckB64) : null,
+            };
+          },
+        }
+      : {}),
+
+    ...(typeof native.decryptKdbx4FromPrivateFile === 'function'
+      ? {
+          async decryptKdbx4FromPrivateFile(params) {
+            try {
+              const res = await native.decryptKdbx4FromPrivateFile!(
+                params.relativePath,
+                params.payloadStreamOffset,
+                params.cipher,
+                params.compressed,
+                toBase64(params.masterKey),
+                toBase64(params.iv),
+                toBase64(params.hmacKeyBase),
+                params.maxPlainBytes,
+              );
+              return {
+                innerHeaderBytes: fromBase64(res.innerHeaderB64),
+                xmlText: res.xmlText,
+              };
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              if (msg.includes('HMAC')) {
+                throw new VaultError('INTEGRITY_FAILURE', msg, { cause: err });
+              }
+              throw new VaultError('INVALID_CREDENTIALS', `原生直读 KDBX 4.x 解密失败：${msg}`, { cause: err });
+            }
+          },
+        }
+      : {}),
   };
 }

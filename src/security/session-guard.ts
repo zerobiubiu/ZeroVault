@@ -76,19 +76,18 @@ export async function configureNativeAutofillAutoLock(timeoutMs: AutoLockTimeout
 export async function pushUnlockedVaultToAutofill(vaultId: string, vault: VaultModel): Promise<void> {
   const native = getNativeStorage();
   if (!native || vault.locked) return;
-  const entries = vault.listEntries({ includeRecycled: false });
-  const payload: AutofillEntryPayload[] = [];
-  for (const item of entries) {
-    if (!item.url && !item.username) continue;
-    const password = vault.readField(item.id, 'Password');
-    payload.push({
-      id: item.id,
-      title: item.title,
-      username: item.username,
-      password,
-      url: item.url,
-    });
-  }
+  const payload: AutofillEntryPayload[] = vault.exportAutofillEntries
+    ? [...vault.exportAutofillEntries()]
+    : vault
+        .listEntries({ includeRecycled: false })
+        .filter((item) => Boolean(item.url || item.username))
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          username: item.username,
+          password: vault.readField(item.id, 'Password'),
+          url: item.url,
+        }));
   await native.syncAutofillSession(vaultId, payload);
 }
 

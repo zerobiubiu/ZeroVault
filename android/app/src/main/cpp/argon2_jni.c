@@ -10,6 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#define ZV_HAS_NEON 1
+#endif
+
 #ifndef ZEROVAULT_HOST_TEST
 #include <jni.h>
 #include <pthread.h>
@@ -33,10 +38,15 @@
 
 static void secure_zero(void *ptr, size_t len) {
     if (!ptr || len == 0) return;
+    memset(ptr, 0, len);
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" : : "r"(ptr) : "memory");
+#else
     volatile uint8_t *p = (volatile uint8_t *)ptr;
     while (len--) {
         *p++ = 0;
     }
+#endif
 }
 
 static inline void store32_le(uint8_t *dst, uint32_t w) {
@@ -278,6 +288,95 @@ static inline uint64_t fBlaMka(uint64_t x, uint64_t y) {
     ARGON2_G(v3, v4, v9,  v14); \
 } while (0)
 
+#if defined(ZV_HAS_NEON) && defined(__aarch64__)
+
+static inline uint64x2_t neon_fBlaMka(uint64x2_t x, uint64x2_t y) {
+    uint32x2_t x_lo = vmovn_u64(x);
+    uint32x2_t y_lo = vmovn_u64(y);
+    uint64x2_t xy = vmull_u32(x_lo, y_lo);
+    return vaddq_u64(vaddq_u64(x, y), vshlq_n_u64(xy, 1));
+}
+
+static inline uint64x2_t neon_rotr32(uint64x2_t x) {
+    return vreinterpretq_u64_u32(vrev64q_u32(vreinterpretq_u32_u64(x)));
+}
+
+static inline uint64x2_t neon_rotr24(uint64x2_t x) {
+    return vorrq_u64(vshrq_n_u64(x, 24), vshlq_n_u64(x, 40));
+}
+
+static inline uint64x2_t neon_rotr16(uint64x2_t x) {
+    return vorrq_u64(vshrq_n_u64(x, 16), vshlq_n_u64(x, 48));
+}
+
+static inline uint64x2_t neon_rotr63(uint64x2_t x) {
+    return vorrq_u64(vshlq_n_u64(x, 1), vshrq_n_u64(x, 63));
+}
+
+#define NEON_G(a, b, c, d) do { \
+    a = neon_fBlaMka(a, b); \
+    d = neon_rotr32(veorq_u64(d, a)); \
+    c = neon_fBlaMka(c, d); \
+    b = neon_rotr24(veorq_u64(b, c)); \
+    a = neon_fBlaMka(a, b); \
+    d = neon_rotr16(veorq_u64(d, a)); \
+    c = neon_fBlaMka(c, d); \
+    b = neon_rotr63(veorq_u64(b, c)); \
+} while (0)
+
+#define NEON_BLAKE2_ROUND(a0, a1, b0, b1, c0, c1, d0, d1) do { \
+    NEON_G(a0, b0, c0, d0); \
+    NEON_G(a1, b1, c1, d1); \
+    uint64x2_t nb0 = vextq_u64(b0, b1, 1); \
+    uint64x2_t nb1 = vextq_u64(b1, b0, 1); \
+    uint64x2_t nc0 = c1; \
+    uint64x2_t nc1 = c0; \
+    uint64x2_t nd0 = vextq_u64(d1, d0, 1); \
+    uint64x2_t nd1 = vextq_u64(d0, d1, 1); \
+    NEON_G(a0, nb0, nc0, nd0); \
+    NEON_G(a1, nb1, nc1, nd1); \
+    b0 = vextq_u64(nb1, nb0, 1); \
+    b1 = vextq_u64(nb0, nb1, 1); \
+    c0 = nc1; \
+    c1 = nc0; \
+    d0 = vextq_u64(nd0, nd1, 1); \
+    d1 = vextq_u64(nd1, nd0, 1); \
+} while (0)
+
+static void fill_block(const argon2_block *prev, const argon2_block *ref, argon2_block *next, int with_xor) {
+    uint64x2_t state[64];
+    uint64x2_t tmp[64];
+
+    for (int i = 0; i < 64; ++i) {
+        uint64x2_t r = veorq_u64(vld1q_u64(&ref->v[2 * i]), vld1q_u64(&prev->v[2 * i]));
+        state[i] = r;
+        tmp[i] = with_xor ? veorq_u64(r, vld1q_u64(&next->v[2 * i])) : r;
+    }
+
+    // 行变换（8 组 × 8 个 uint64x2_t）
+    for (int i = 0; i < 8; ++i) {
+        int base = 8 * i;
+        NEON_BLAKE2_ROUND(
+            state[base + 0], state[base + 1], state[base + 2], state[base + 3],
+            state[base + 4], state[base + 5], state[base + 6], state[base + 7]
+        );
+    }
+
+    // 列变换（8 组 × 8 个 uint64x2_t）
+    for (int i = 0; i < 8; ++i) {
+        NEON_BLAKE2_ROUND(
+            state[i + 0],  state[i + 8],  state[i + 16], state[i + 24],
+            state[i + 32], state[i + 40], state[i + 48], state[i + 56]
+        );
+    }
+
+    for (int i = 0; i < 64; ++i) {
+        vst1q_u64(&next->v[2 * i], veorq_u64(tmp[i], state[i]));
+    }
+}
+
+#else
+
 static void fill_block(const argon2_block *prev, const argon2_block *ref, argon2_block *next, int with_xor) {
     argon2_block blockR;
     argon2_block block_tmp;
@@ -316,6 +415,8 @@ static void fill_block(const argon2_block *prev, const argon2_block *ref, argon2
         next->v[i] = block_tmp.v[i] ^ blockR.v[i];
     }
 }
+
+#endif
 
 typedef struct {
     argon2_block *memory;
@@ -435,15 +536,49 @@ static void fill_segment(const argon2_instance *inst, uint32_t pass, uint32_t la
 #ifndef ZEROVAULT_HOST_TEST
 typedef struct {
     const argon2_instance *inst;
-    uint32_t pass;
-    uint32_t lane;
-    uint32_t slice;
-} segment_job;
+    pthread_mutex_t mutex;
+    pthread_cond_t start_cond;
+    pthread_cond_t done_cond;
+    uint32_t current_pass;
+    uint32_t current_slice;
+    uint32_t generation;
+    uint32_t pending_workers;
+    int shutdown;
+} argon2_pool;
 
-static void *segment_worker(void *arg) {
-    segment_job *job = (segment_job *)arg;
-    fill_segment(job->inst, job->pass, job->lane, job->slice);
-    return NULL;
+typedef struct {
+    argon2_pool *pool;
+    uint32_t lane;
+} argon2_worker_arg;
+
+static void *pool_worker_main(void *arg) {
+    argon2_worker_arg *w = (argon2_worker_arg *)arg;
+    argon2_pool *pool = w->pool;
+    uint32_t lane = w->lane;
+    uint32_t seen_gen = 0;
+
+    for (;;) {
+        pthread_mutex_lock(&pool->mutex);
+        while (!pool->shutdown && pool->generation == seen_gen) {
+            pthread_cond_wait(&pool->start_cond, &pool->mutex);
+        }
+        if (pool->shutdown) {
+            pthread_mutex_unlock(&pool->mutex);
+            return NULL;
+        }
+        seen_gen = pool->generation;
+        uint32_t pass = pool->current_pass;
+        uint32_t slice = pool->current_slice;
+        pthread_mutex_unlock(&pool->mutex);
+
+        fill_segment(pool->inst, pass, lane, slice);
+
+        pthread_mutex_lock(&pool->mutex);
+        if (--pool->pending_workers == 0) {
+            pthread_cond_signal(&pool->done_cond);
+        }
+        pthread_mutex_unlock(&pool->mutex);
+    }
 }
 #endif
 
@@ -527,42 +662,92 @@ ZV_EXPORT int zv_argon2_hash(
     inst.type = type;
     inst.version = version;
 
-    // 按 pass -> slice 同步推进，同 slice 内多条 lane 通过 pthread 真正并行计算
-    for (uint32_t pass = 0; pass < iterations; ++pass) {
-        for (uint32_t slice = 0; slice < ARGON2_SYNC_POINTS; ++slice) {
+    // 按 pass -> slice 同步推进：一次性创建持久化工作线程池（lane 0 复用调用线程），贯穿全部 4 * iterations 个 slice
 #ifndef ZEROVAULT_HOST_TEST
-            if (parallelism > 1) {
-                pthread_t threads[64];
-                segment_job jobs[64];
-                uint32_t spawned = 0;
-                for (uint32_t l = 0; l < parallelism; ++l) {
-                    jobs[l].inst = &inst;
-                    jobs[l].pass = pass;
-                    jobs[l].lane = l;
-                    jobs[l].slice = slice;
-                    if (pthread_create(&threads[l], NULL, segment_worker, &jobs[l]) == 0) {
-                        spawned++;
-                    } else {
-                        // 线程创建失败则直接在当前线程回退执行
-                        fill_segment(&inst, pass, l, slice);
-                        threads[l] = 0;
-                    }
-                }
-                for (uint32_t l = 0; l < parallelism; ++l) {
-                    if (spawned > 0 && threads[l] != 0) {
-                        pthread_join(threads[l], NULL);
-                    }
-                }
+    if (parallelism > 1) {
+        argon2_pool pool;
+        memset(&pool, 0, sizeof(pool));
+        pool.inst = &inst;
+        pthread_mutex_init(&pool.mutex, NULL);
+        pthread_cond_init(&pool.start_cond, NULL);
+        pthread_cond_init(&pool.done_cond, NULL);
+
+        pthread_t threads[64];
+        argon2_worker_arg wargs[64];
+        uint8_t inline_fallback[64];
+        memset(threads, 0, sizeof(threads));
+        memset(inline_fallback, 0, sizeof(inline_fallback));
+        uint32_t worker_count = 0;
+
+        for (uint32_t l = 1; l < parallelism; ++l) {
+            wargs[l].pool = &pool;
+            wargs[l].lane = l;
+            if (pthread_create(&threads[l], NULL, pool_worker_main, &wargs[l]) == 0) {
+                worker_count++;
             } else {
+                inline_fallback[l] = 1;
+            }
+        }
+
+        for (uint32_t pass = 0; pass < iterations; ++pass) {
+            for (uint32_t slice = 0; slice < ARGON2_SYNC_POINTS; ++slice) {
+                if (worker_count > 0) {
+                    pthread_mutex_lock(&pool.mutex);
+                    pool.current_pass = pass;
+                    pool.current_slice = slice;
+                    pool.pending_workers = worker_count;
+                    pool.generation++;
+                    pthread_cond_broadcast(&pool.start_cond);
+                    pthread_mutex_unlock(&pool.mutex);
+                }
+
+                // lane 0 及任何建线程失败的 lane 直接在当前线程执行
+                fill_segment(&inst, pass, 0, slice);
+                for (uint32_t l = 1; l < parallelism; ++l) {
+                    if (inline_fallback[l]) {
+                        fill_segment(&inst, pass, l, slice);
+                    }
+                }
+
+                if (worker_count > 0) {
+                    pthread_mutex_lock(&pool.mutex);
+                    while (pool.pending_workers > 0) {
+                        pthread_cond_wait(&pool.done_cond, &pool.mutex);
+                    }
+                    pthread_mutex_unlock(&pool.mutex);
+                }
+            }
+        }
+
+        pthread_mutex_lock(&pool.mutex);
+        pool.shutdown = 1;
+        pthread_cond_broadcast(&pool.start_cond);
+        pthread_mutex_unlock(&pool.mutex);
+
+        for (uint32_t l = 1; l < parallelism; ++l) {
+            if (!inline_fallback[l] && threads[l] != 0) {
+                pthread_join(threads[l], NULL);
+            }
+        }
+        pthread_cond_destroy(&pool.done_cond);
+        pthread_cond_destroy(&pool.start_cond);
+        pthread_mutex_destroy(&pool.mutex);
+    } else {
+        for (uint32_t pass = 0; pass < iterations; ++pass) {
+            for (uint32_t slice = 0; slice < ARGON2_SYNC_POINTS; ++slice) {
                 fill_segment(&inst, pass, 0, slice);
             }
+        }
+    }
 #else
+    for (uint32_t pass = 0; pass < iterations; ++pass) {
+        for (uint32_t slice = 0; slice < ARGON2_SYNC_POINTS; ++slice) {
             for (uint32_t l = 0; l < parallelism; ++l) {
                 fill_segment(&inst, pass, l, slice);
             }
-#endif
         }
     }
+#endif
 
     // 汇总全部 lane 末尾块 XOR
     argon2_block final_block = memory[lane_length - 1];

@@ -1,6 +1,7 @@
 package com.zerovault.app.crypto
 
 import android.util.Base64
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -20,6 +21,7 @@ import org.bouncycastle.crypto.paddings.PaddedBufferedBlockCipher
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.crypto.params.ParametersWithIV
+import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -46,6 +48,19 @@ class NativeCryptoModule(reactContext: ReactApplicationContext) :
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val secureRandom = SecureRandom()
+
+  private fun resolveSandboxFile(relativePath: String): File {
+    val normalized = relativePath.trim().replace('\\', '/')
+    require(normalized.isNotEmpty() && !normalized.startsWith("/") && !normalized.contains("..")) {
+      "非法沙盒文件路径"
+    }
+    val root = File(reactApplicationContext.filesDir, "zerovault").canonicalFile
+    val target = File(root, normalized).canonicalFile
+    require(target.path.startsWith(root.path + File.separator)) {
+      "检测到路径穿越，已拒绝访问"
+    }
+    return target
+  }
 
   override fun getName(): String = "ZeroVaultCrypto"
 
@@ -333,4 +348,156 @@ class NativeCryptoModule(reactContext: ReactApplicationContext) :
       }
     }
   }
+
+  @ReactMethod
+  fun decryptKdbx4Payload(
+    cipherName: String,
+    compressed: Boolean,
+    masterKeyB64: String,
+    ivB64: String,
+    hmacKeyBaseB64: String,
+    hmacStreamB64: String,
+    maxPlainBytes: Int,
+    promise: Promise,
+  ) {
+    scope.launch {
+      var masterKey: ByteArray? = null
+      var iv: ByteArray? = null
+      var hmacKeyBase: ByteArray? = null
+      var hmacStream: ByteArray? = null
+      var innerHeader: ByteArray? = null
+      try {
+        val safeMax = maxPlainBytes.coerceIn(1024 * 1024, 64 * 1024 * 1024)
+        masterKey = decodeB64(masterKeyB64)
+        iv = decodeB64(ivB64)
+        hmacKeyBase = decodeB64(hmacKeyBaseB64)
+        hmacStream = decodeB64(hmacStreamB64)
+        val unpacked = Kdbx4NativePayload.decryptAndUnpack(
+          cipherName = cipherName,
+          compressed = compressed,
+          masterKey = masterKey,
+          iv = iv,
+          hmacKeyBase = hmacKeyBase,
+          hmacStreamBytes = hmacStream,
+          maxPlainBytes = safeMax,
+        )
+        innerHeader = unpacked.innerHeaderBytes
+        val result = Arguments.createMap().apply {
+          putString("innerHeaderB64", encodeB64(unpacked.innerHeaderBytes))
+          putString("xmlText", unpacked.xmlText)
+        }
+        promise.resolve(result)
+      } catch (oom: OutOfMemoryError) {
+        promise.reject("CRYPTO_KDBX4_OOM", "设备内存不足，无法解压当前密码库", oom)
+      } catch (sec: SecurityException) {
+        promise.reject("INTEGRITY_FAILURE", sec.message ?: "HMAC 密文块完整性校验失败", sec)
+      } catch (e: Exception) {
+        promise.reject("CRYPTO_KDBX4_DECRYPT_FAILED", e.message ?: "KDBX 4.x 原生解密失败", e)
+      } finally {
+        masterKey?.fill(0)
+        iv?.fill(0)
+        hmacKeyBase?.fill(0)
+        hmacStream?.fill(0)
+        innerHeader?.fill(0)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun readPrivateKdbxHeaderAndHash(relativePath: String, promise: Promise) {
+    scope.launch {
+      try {
+        val file = resolveSandboxFile(relativePath)
+        if (!file.exists() || !file.isFile) {
+          promise.resolve(null)
+          return@launch
+        }
+        val length = file.length()
+        if (length <= 0L || length > 64L * 1024L * 1024L) {
+          promise.reject("CRYPTO_INVALID_FILE", "缓存文件大小异常")
+          return@launch
+        }
+        val bytes = file.readBytes()
+        val sha256Hex = Kdbx4NativePayload.sha256Hex(bytes)
+        val probe = Kdbx4NativePayload.probeOuterHeader(bytes)
+        val result = Arguments.createMap().apply {
+          putInt("fileSize", bytes.size)
+          putString("sha256Hex", sha256Hex)
+          putInt("major", probe?.major ?: 0)
+          putInt("payloadOffset", probe?.payloadOffset ?: 0)
+          if (probe != null) {
+            putString("headerAndCheckB64", encodeB64(probe.headerAndCheckBytes))
+          } else {
+            putNull("headerAndCheckB64")
+          }
+        }
+        promise.resolve(result)
+      } catch (e: Exception) {
+        promise.reject("CRYPTO_PROBE_FAILED", e.message ?: "原生读取 KDBX 文件头失败", e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun decryptKdbx4FromPrivateFile(
+    relativePath: String,
+    payloadStreamOffset: Int,
+    cipherName: String,
+    compressed: Boolean,
+    masterKeyB64: String,
+    ivB64: String,
+    hmacKeyBaseB64: String,
+    maxPlainBytes: Int,
+    promise: Promise,
+  ) {
+    scope.launch {
+      var masterKey: ByteArray? = null
+      var iv: ByteArray? = null
+      var hmacKeyBase: ByteArray? = null
+      var innerHeader: ByteArray? = null
+      try {
+        val file = resolveSandboxFile(relativePath)
+        if (!file.exists() || !file.isFile) {
+          promise.reject("CRYPTO_FILE_NOT_FOUND", "本地缓存密码库文件不存在")
+          return@launch
+        }
+        val fileBytes = file.readBytes()
+        require(payloadStreamOffset in 1..fileBytes.size) { "KDBX 4.x 密文偏移无效" }
+        val hmacStream = fileBytes.copyOfRange(payloadStreamOffset, fileBytes.size)
+        val safeMax = maxPlainBytes.coerceIn(1024 * 1024, 64 * 1024 * 1024)
+        masterKey = decodeB64(masterKeyB64)
+        iv = decodeB64(ivB64)
+        hmacKeyBase = decodeB64(hmacKeyBaseB64)
+        val unpacked = Kdbx4NativePayload.decryptAndUnpack(
+          cipherName = cipherName,
+          compressed = compressed,
+          masterKey = masterKey,
+          iv = iv,
+          hmacKeyBase = hmacKeyBase,
+          hmacStreamBytes = hmacStream,
+          maxPlainBytes = safeMax,
+        )
+        innerHeader = unpacked.innerHeaderBytes
+        val result = Arguments.createMap().apply {
+          putString("innerHeaderB64", encodeB64(unpacked.innerHeaderBytes))
+          putString("xmlText", unpacked.xmlText)
+        }
+        promise.resolve(result)
+      } catch (oom: OutOfMemoryError) {
+        promise.reject("CRYPTO_KDBX4_OOM", "设备内存不足，无法解压当前密码库", oom)
+      } catch (sec: SecurityException) {
+        promise.reject("INTEGRITY_FAILURE", sec.message ?: "HMAC 密文块完整性校验失败", sec)
+      } catch (e: Exception) {
+        promise.reject("CRYPTO_KDBX4_DECRYPT_FAILED", e.message ?: "KDBX 4.x 原生直读解密失败", e)
+      } finally {
+        masterKey?.fill(0)
+        iv?.fill(0)
+        hmacKeyBase?.fill(0)
+        innerHeader?.fill(0)
+      }
+    }
+  }
+
+  @ReactMethod(isBlockingSynchronousMethod = true)
+  fun getArgon2BackendSync(): String = if (NativeArgon2.isAvailable()) "ndk-c-neon" else "bouncycastle-jvm"
 }

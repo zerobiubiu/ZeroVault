@@ -14,7 +14,13 @@ import { useVaultCoordinator } from '../state/VaultCoordinator';
 type FilterChip = 'all' | 'totp' | 'expired' | 'recycle' | `group:${string}`;
 type SortMode = 'modified' | 'title' | 'created';
 
-function syncBadgeMeta(state: string): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' } {
+function syncBadgeMeta(
+  state: string,
+  syncing: boolean,
+): { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' | 'info' } {
+  if (syncing) {
+    return { label: '同步中…', tone: 'info' };
+  }
   switch (state) {
     case 'clean':
       return { label: '已同步', tone: 'success' };
@@ -44,6 +50,7 @@ export function VaultListScreen({
   const insets = useSafeInsets();
   const {
     activeProfile,
+    backgroundSyncing,
     vaultMeta,
     groups,
     entries,
@@ -133,7 +140,7 @@ export function VaultListScreen({
     });
   }, [entries, filter, groupSubtreeMap, query, sortMode]);
 
-  const syncBadge = syncBadgeMeta(activeProfile?.syncMeta.state ?? 'unknown');
+  const syncBadge = syncBadgeMeta(activeProfile?.syncMeta.state ?? 'unknown', backgroundSyncing);
 
   const handleSyncTap = async () => {
     if (conflict) {

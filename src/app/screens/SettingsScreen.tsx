@@ -142,6 +142,19 @@ export function SettingsScreen({
               value={Boolean(activeProfile?.biometricEnabled)}
               onValueChange={handleToggleBiometric}
             />
+            {activeProfile?.biometricEnabled &&
+            biometricCapability.available &&
+            !vaultMeta?.lastUnlockTiming?.kdfCacheHit ? (
+              <View style={{ marginTop: spacing['2'] }}>
+                <Button
+                  label="刷新极速解锁缓存（免重复 KDF）"
+                  variant="secondary"
+                  compact
+                  loading={bioBusy}
+                  onPress={() => handleToggleBiometric(true)}
+                />
+              </View>
+            ) : null}
           </SurfaceCard>
 
           {/* 2. Android 系统自动填充 */}
@@ -271,6 +284,11 @@ export function SettingsScreen({
                 <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>
                   KDBX {vaultMeta.format.version} · {vaultMeta.format.cipher.toUpperCase()} · {vaultMeta.format.kdf.toUpperCase()}
                 </Text>
+                {vaultMeta.lastUnlockTiming ? (
+                  <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>
+                    {`${vaultMeta.lastUnlockTiming.kdfSummary} · ${Math.max(1, Math.round(vaultMeta.lastUnlockTiming.fileBytes / 1024))} KB · 解锁 ${vaultMeta.lastUnlockTiming.totalMs}ms（${vaultMeta.lastUnlockTiming.kdfCacheHit ? '硬件极速缓存 0ms' : `KDF ${vaultMeta.lastUnlockTiming.kdfMs}ms`} / 解密 ${vaultMeta.lastUnlockTiming.payloadMs}ms / XML ${vaultMeta.lastUnlockTiming.xmlMs}ms）`}
+                  </Text>
+                ) : null}
                 <View style={{ flexDirection: 'row', gap: spacing['2'] }}>
                   <Button
                     label="主密码与加密参数"

@@ -194,4 +194,58 @@ describe('WebDAV 同步状态机、冲突防护与硬件封包存储', () => {
     expect(res.syncMeta.state).toBe('clean');
     expect(res.syncMeta.baseHash).toBe(hashBytes(mergedBytes));
   });
+
+  it('HEAD 命中相同 ETag 时跳过整库 GET 下载（兼容忽略 If-None-Match 的 WebDAV 服务端）', async () => {
+    const v1 = new Uint8Array([7, 8, 9, 10]);
+    const v2 = new Uint8Array([11, 12, 13, 14]);
+    let etag = '"same-etag"';
+    let body = v1;
+    let getCount = 0;
+    let headCount = 0;
+
+    const fetcher: typeof fetch = async (_input, init) => {
+      if (init?.method === 'HEAD') {
+        headCount += 1;
+        return new Response(null, { status: 200, headers: { ETag: etag } });
+      }
+      if (init?.method === 'GET') {
+        getCount += 1;
+        // 故意忽略 If-None-Match 模拟部分坚果云节点
+        return new Response(body as unknown as BodyInit, { status: 200, headers: { ETag: etag } });
+      }
+      return new Response(null, { status: 405 });
+    };
+
+    const client = new WebDavClient(fetcher);
+    const meta: VaultSyncMeta = {
+      baseHash: hashBytes(v1),
+      baseEtag: '"same-etag"',
+      localHash: hashBytes(v1),
+      lastSyncedAt: new Date().toISOString(),
+      state: 'clean',
+    };
+
+    const unchanged = await pullWebDavVault({
+      client,
+      url: 'https://dav.example.com/vault.kdbx',
+      syncMeta: meta,
+      localBytes: v1,
+    });
+    expect(unchanged.kind).toBe('up-to-date');
+    expect(headCount).toBe(1);
+    expect(getCount).toBe(0);
+
+    // 远端变更后 HEAD 发现 ETag 变化，再走 GET 拉取快进
+    etag = '"new-etag"';
+    body = v2;
+    const updated = await pullWebDavVault({
+      client,
+      url: 'https://dav.example.com/vault.kdbx',
+      syncMeta: meta,
+      localBytes: v1,
+    });
+    expect(updated.kind).toBe('fast-forward');
+    expect(headCount).toBe(2);
+    expect(getCount).toBe(1);
+  });
 });

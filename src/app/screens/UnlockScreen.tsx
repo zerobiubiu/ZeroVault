@@ -106,7 +106,7 @@ export function UnlockScreen({
           })
           .finally(() => setSubmitting(false));
       }
-    }, 180);
+    }, 40);
 
     return () => clearTimeout(timer);
   }, [activeProfile, autoUnlockNonce, biometricCapability.available, defaultProfile, unlockVault, unlockWithBiometric]);
