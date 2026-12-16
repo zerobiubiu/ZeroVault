@@ -10,16 +10,26 @@ export type AutoLockTimeoutMs = 0 | 60_000 | 300_000 | 900_000 | 1_800_000 | -1;
 
 export interface SecurityPreferences {
   readonly autoLockTimeoutMs: AutoLockTimeoutMs;
+  readonly lockOnScreenOff: boolean;
+  readonly readOnlyMode: boolean;
   readonly clipboardClearMs: number;
   readonly secureScreenEnabled: boolean;
   readonly autofillSyncEnabled: boolean;
+  readonly autofillCopyTotpEnabled: boolean;
+  readonly customTrustedBrowsers: readonly string[];
+  readonly hapticsEnabled: boolean;
 }
 
 export const DEFAULT_SECURITY_PREFERENCES: SecurityPreferences = {
   autoLockTimeoutMs: 300_000, // 默认切后台 5 分钟自动锁定
+  lockOnScreenOff: true, // 默认熄屏/锁屏立即锁定
+  readOnlyMode: false,
   clipboardClearMs: 30_000, // 默认敏感剪贴板 30 秒自动清除
   secureScreenEnabled: true, // 默认开启 FLAG_SECURE 防截屏
   autofillSyncEnabled: true,
+  autofillCopyTotpEnabled: true,
+  customTrustedBrowsers: [],
+  hapticsEnabled: true,
 };
 
 export const AUTO_LOCK_OPTIONS: ReadonlyArray<{ label: string; value: AutoLockTimeoutMs }> = [
@@ -105,4 +115,15 @@ export async function copySecretSafely(
   const native = getNativeStorage();
   if (!native) return false;
   return native.copySensitiveToClipboard(text, label, clearAfterMs);
+}
+
+/** 触发 Android 原生触觉反馈（CONFIRM 轻脆单次确认 / REJECT 轻双震） */
+export async function triggerNativeHaptic(kind: 'confirm' | 'reject'): Promise<boolean> {
+  const native = getNativeStorage();
+  if (!native || typeof native.triggerHaptic !== 'function') return false;
+  try {
+    return await native.triggerHaptic(kind);
+  } catch {
+    return false;
+  }
 }

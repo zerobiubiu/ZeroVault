@@ -1,15 +1,14 @@
 /**
- * ZeroVault 语义化基础 UI 原语（遵循 Refactoring UI 规则与极简文案密度规范）：
- * - 仅消费 ThemeColors 语义令牌；
- * - 表单组内距 6px < 组间距 18px；所有可交互行最小高度 46-48dp；
- * - 统一 SwitchRow、ListRow、Button、SurfaceCard、Badge、AlertBanner、EmptyState。
+ * ZeroVault 语义化基础 UI 原语（设计系统 2.0）：
+ * - 仅消费 ThemeColors 语义令牌，严格 4pt 间距阶梯与 48×48dp 触控底线；
+ * - Button 支持左右图标与 Android 原生波纹；SurfaceCard 浅色描边 + 轻阴影；
+ * - FormField 焦点环 + 框内右侧操作位（显示/隐藏/生成/清除，48dp 热区）；
+ * - SwitchRow 整行可点并合并 TalkBack 开关语义；新增 SearchBar、FilterChip。
  */
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
-  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -20,8 +19,10 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../theme';
+import { Icon, type IconName } from './Icon';
+import { MONO_FONT } from './PasswordText';
 
-export const MONO_FONT = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
+export { MONO_FONT };
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost';
 
@@ -32,6 +33,9 @@ export interface ButtonProps {
   readonly disabled?: boolean;
   readonly loading?: boolean;
   readonly compact?: boolean;
+  readonly leftIcon?: IconName;
+  readonly rightIcon?: IconName;
+  readonly accessibilityLabel?: string;
   readonly style?: StyleProp<ViewStyle>;
 }
 
@@ -42,21 +46,28 @@ export function Button({
   disabled = false,
   loading = false,
   compact = false,
+  leftIcon,
+  rightIcon,
+  accessibilityLabel,
   style,
 }: ButtonProps): React.JSX.Element {
-  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
+  const { colors, radius, fontSize, fontWeight, spacing, opacity } = useTheme();
   const isDisabled = disabled || loading;
 
   const getContainerStyle = (pressed: boolean): ViewStyle => {
     const base: ViewStyle = {
-      minHeight: compact ? 38 : 46,
+      // compact 视觉高度 40dp，配合上下 hitSlop 4dp 补足 48dp 触控区；普通按钮最小 48dp
+      minHeight: compact ? 40 : 48,
       paddingHorizontal: compact ? spacing['3'] : spacing['4'],
-      paddingVertical: compact ? 8 : 11,
+      paddingVertical: compact ? spacing['2'] : spacing['3'],
       borderRadius: radius.md,
       alignItems: 'center',
       justifyContent: 'center',
       flexDirection: 'row',
-      opacity: isDisabled ? 0.45 : pressed ? 0.85 : 1,
+      gap: spacing['2'],
+      opacity: isDisabled ? opacity.disabled : 1,
+      overflow: 'hidden',
+      transform: [{ scale: pressed && !isDisabled ? 0.985 : 1 }],
     };
     switch (variant) {
       case 'primary':
@@ -64,15 +75,19 @@ export function Button({
       case 'secondary':
         return {
           ...base,
-          backgroundColor: colors.surface,
+          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
           borderWidth: 1,
           borderColor: colors.borderStrong,
         };
       case 'danger':
-        return { ...base, backgroundColor: colors.danger };
+        return { ...base, backgroundColor: pressed ? colors.dangerPressed : colors.danger };
       case 'danger-ghost':
       case 'ghost':
-        return { ...base, backgroundColor: 'transparent', paddingHorizontal: compact ? 8 : 12 };
+        return {
+          ...base,
+          backgroundColor: pressed ? colors.surfacePressed : 'transparent',
+          paddingHorizontal: compact ? spacing['2'] : spacing['3'],
+        };
     }
   };
 
@@ -86,29 +101,38 @@ export function Button({
           : variant === 'ghost'
             ? colors.action
             : colors.text;
+  const iconSize = compact ? 16 : 20;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
+      hitSlop={compact ? { top: 4, bottom: 4 } : undefined}
+      android_ripple={{
+        color: variant === 'danger' || variant === 'danger-ghost' ? colors.dangerRipple : colors.ripple,
+      }}
       style={({ pressed }) => [getContainerStyle(pressed), style]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : (
-        <Text
-          style={{
-            color: textColor,
-            fontSize: compact ? fontSize.sm : fontSize.base,
-            fontWeight: fontWeight.semibold,
-          }}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
+        <>
+          {leftIcon ? <Icon name={leftIcon} size={iconSize} color={textColor} /> : null}
+          <Text
+            style={{
+              color: textColor,
+              fontSize: compact ? fontSize.sm : fontSize.base,
+              fontWeight: fontWeight.semibold,
+            }}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+          {rightIcon ? <Icon name={rightIcon} size={iconSize} color={textColor} /> : null}
+        </>
       )}
     </Pressable>
   );
@@ -120,12 +144,19 @@ export function SurfaceCard({
   children,
   accentTone,
   style,
+  onPress,
+  accessibilityLabel,
+  nested = false,
 }: {
   readonly children: React.ReactNode;
   readonly accentTone?: Tone;
   readonly style?: StyleProp<ViewStyle>;
+  readonly onPress?: () => void;
+  readonly accessibilityLabel?: string;
+  /** 嵌套在 BottomSheet 等抬升表面内部时使用嵌套表面色并去除投影，避免暗色层级倒挂 */
+  readonly nested?: boolean;
 }): React.JSX.Element {
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, elevation, opacity } = useTheme();
   const accentColor =
     accentTone === 'danger'
       ? colors.danger
@@ -139,21 +170,35 @@ export function SurfaceCard({
               ? colors.action
               : undefined;
 
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: colors.surface,
-          borderRadius: radius.lg,
-          padding: spacing['4'],
-          ...(accentColor ? { borderLeftWidth: 4, borderLeftColor: accentColor } : {}),
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
-  );
+  const cardStyle: ViewStyle = {
+    backgroundColor: nested ? colors.surfaceNested : colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing['4'],
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    elevation: nested ? elevation.none : elevation.xs,
+    ...(accentColor ? { borderLeftWidth: 4, borderLeftColor: accentColor } : {}),
+  };
+
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        android_ripple={{ color: colors.ripple }}
+        style={({ pressed }) => [
+          cardStyle,
+          { overflow: 'hidden', opacity: pressed ? opacity.pressed : 1 },
+          style,
+        ]}
+      >
+        {children}
+      </Pressable>
+    );
+  }
+
+  return <View style={[cardStyle, style]}>{children}</View>;
 }
 
 export function Badge({
@@ -163,7 +208,7 @@ export function Badge({
   readonly label: string;
   readonly tone?: Tone;
 }): React.JSX.Element {
-  const { colors, radius, fontSize, fontWeight } = useTheme();
+  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
   const map: Record<Tone, { bg: string; fg: string }> = {
     neutral: { bg: colors.surfaceSunken, fg: colors.textSecondary },
     primary: { bg: colors.actionSubtle, fg: colors.actionSubtleText },
@@ -178,8 +223,8 @@ export function Badge({
       style={{
         backgroundColor: palette.bg,
         borderRadius: radius.full,
-        paddingHorizontal: 10,
-        paddingVertical: 3,
+        paddingHorizontal: spacing['2'],
+        paddingVertical: spacing['1'],
         alignSelf: 'flex-start',
       }}
     >
@@ -189,6 +234,7 @@ export function Badge({
           color: palette.fg,
           fontSize: fontSize.xs,
           fontWeight: fontWeight.semibold,
+          fontVariant: ['tabular-nums'],
         }}
       >
         {label}
@@ -212,30 +258,40 @@ export function AlertBanner({
 }): React.JSX.Element {
   const { colors, radius, spacing, fontSize, fontWeight } = useTheme();
   const palette = {
-    info: { bg: colors.infoSubtle, fg: colors.infoSubtleText, bar: colors.info },
-    success: { bg: colors.successSubtle, fg: colors.successSubtleText, bar: colors.success },
-    warning: { bg: colors.warningSubtle, fg: colors.warningSubtleText, bar: colors.warning },
-    danger: { bg: colors.dangerSubtle, fg: colors.dangerSubtleText, bar: colors.danger },
+    info: { bg: colors.infoSubtle, fg: colors.infoSubtleText, bar: colors.info, icon: 'info' as IconName },
+    success: { bg: colors.successSubtle, fg: colors.successSubtleText, bar: colors.success, icon: 'check-circle' as IconName },
+    warning: { bg: colors.warningSubtle, fg: colors.warningSubtleText, bar: colors.warning, icon: 'alert' as IconName },
+    danger: { bg: colors.dangerSubtle, fg: colors.dangerSubtleText, bar: colors.danger, icon: 'alert' as IconName },
   }[tone];
 
   return (
     <View
       accessibilityRole="alert"
+      accessibilityLiveRegion={tone === 'danger' ? 'assertive' : 'polite'}
       style={{
         backgroundColor: palette.bg,
         borderLeftWidth: 4,
         borderLeftColor: palette.bar,
         borderRadius: radius.md,
         padding: spacing['3'],
-        gap: 4,
+        gap: spacing['1'],
       }}
     >
-      <Text style={{ color: palette.fg, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
-        {title}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['2'] }}>
+        <Icon name={palette.icon} size={18} color={palette.bar} />
+        <Text style={{ color: palette.fg, fontSize: fontSize.sm, fontWeight: fontWeight.semibold, flex: 1 }}>
+          {title}
+        </Text>
+      </View>
       <Text style={{ color: palette.fg, fontSize: fontSize.sm, lineHeight: 20 }}>{message}</Text>
       {actionLabel && onAction ? (
-        <Pressable onPress={onAction} style={{ marginTop: 4, alignSelf: 'flex-start', paddingVertical: 4 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          onPress={onAction}
+          hitSlop={8}
+          style={{ marginTop: 2, alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}
+        >
           <Text
             style={{
               color: palette.fg,
@@ -258,6 +314,7 @@ export interface FormFieldProps {
   readonly onChangeText: (text: string) => void;
   readonly placeholder?: string;
   readonly error?: string;
+  readonly hint?: string;
   readonly secure?: boolean;
   readonly monospace?: boolean;
   readonly multiline?: boolean;
@@ -266,7 +323,13 @@ export interface FormFieldProps {
   readonly onSubmitEditing?: () => void;
   readonly keyboardType?: KeyboardTypeOptions;
   readonly autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
-  readonly rightAction?: { readonly label: string; readonly onPress: () => void };
+  /** 输入框内部右侧文字操作位（如「生成」「浏览目录」），最小 48×48dp 热区 */
+  readonly rightAction?: { readonly label: string; readonly onPress: () => void; readonly icon?: IconName };
+  readonly clearable?: boolean;
+  readonly onClear?: () => void;
+  readonly accessibilityLabel?: string;
+  /** 可选输入框引用，供表单链式聚焦（下一项 focus）使用 */
+  readonly inputRef?: React.RefObject<TextInputHandle | null>;
 }
 
 export function FormField({
@@ -275,6 +338,7 @@ export function FormField({
   onChangeText,
   placeholder,
   error,
+  hint,
   secure = false,
   monospace = false,
   multiline = false,
@@ -284,66 +348,127 @@ export function FormField({
   keyboardType,
   autoCapitalize = 'none',
   rightAction,
+  clearable = false,
+  onClear,
+  accessibilityLabel,
+  inputRef,
 }: FormFieldProps): React.JSX.Element {
-  const { colors, radius, fontSize, fontWeight } = useTheme();
+  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
+  const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
 
   return (
-    <View style={styles.fieldGroup}>
-      <View style={styles.fieldLabelRow}>
+    <View style={{ marginBottom: spacing['4'] }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing['2'] }}>
         <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
           {label}
         </Text>
-        <View style={styles.fieldLabelActions}>
-          {secure ? (
-            <Pressable onPress={() => setRevealed((v) => !v)} hitSlop={8}>
-              <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
-                {revealed ? '隐藏' : '显示'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {rightAction ? (
-            <Pressable onPress={rightAction.onPress} hitSlop={8}>
-              <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
-                {rightAction.label}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {hint ? (
+          <Text style={{ color: colors.textMuted, fontSize: fontSize.xs, fontVariant: ['tabular-nums'] }}>{hint}</Text>
+        ) : null}
       </View>
 
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
-        secureTextEntry={secure && !revealed}
-        multiline={multiline}
-        autoFocus={autoFocus}
-        returnKeyType={returnKeyType}
-        onSubmitEditing={onSubmitEditing}
-        keyboardType={keyboardType}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={false}
-        autoComplete={secure ? 'off' : undefined}
-        importantForAutofill={secure ? 'no' : 'auto'}
-        textContentType={secure ? 'none' : undefined}
+      <View
         style={{
-          backgroundColor: colors.surfaceSunken,
-          color: colors.text,
-          borderColor: error ? colors.danger : colors.borderStrong,
-          borderWidth: 1,
+          flexDirection: 'row',
+          alignItems: multiline ? 'flex-start' : 'center',
+          backgroundColor: focused ? colors.focusRingBg : colors.surfaceSunken,
+          borderColor: error ? colors.danger : focused ? colors.focusRing : colors.borderStrong,
+          borderWidth: focused ? 2 : 1,
           borderRadius: radius.md,
-          paddingHorizontal: 14,
-          paddingVertical: multiline ? 12 : 10,
-          minHeight: multiline ? 92 : 46,
-          fontSize: fontSize.base,
-          fontFamily: monospace ? MONO_FONT : undefined,
-          textAlignVertical: multiline ? 'top' : 'center',
+          paddingLeft: spacing['3'],
+          paddingRight: spacing['1'],
+          minHeight: multiline ? 104 : 48,
         }}
-      />
+      >
+        <TextInput
+          ref={inputRef}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry={secure && !revealed}
+          multiline={multiline}
+          autoFocus={autoFocus}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          keyboardType={keyboardType}
+          autoCapitalize={autoCapitalize}
+          autoCorrect={false}
+          autoComplete={secure ? 'off' : undefined}
+          importantForAutofill={secure ? 'no' : 'auto'}
+          textContentType={secure ? 'none' : undefined}
+          accessibilityLabel={accessibilityLabel ?? label}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={{
+            flex: 1,
+            color: colors.text,
+            paddingVertical: multiline ? spacing['3'] : spacing['2'],
+            paddingHorizontal: 0,
+            minHeight: multiline ? 96 : 46,
+            fontSize: fontSize.base,
+            fontFamily: monospace ? MONO_FONT : undefined,
+            textAlignVertical: multiline ? 'top' : 'center',
+          }}
+        />
+
+        {secure ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? '隐藏密码' : '显示密码'}
+            onPress={() => setRevealed((v) => !v)}
+            android_ripple={{ color: colors.ripple, borderless: true }}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name={revealed ? 'eye-off' : 'eye'} size={20} color={colors.textSecondary} />
+          </Pressable>
+        ) : null}
+
+        {clearable && value.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`清除${label}`}
+            onPress={onClear ?? (() => onChangeText(''))}
+            android_ripple={{ color: colors.ripple, borderless: true }}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name="x" size={18} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
+
+        {rightAction ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={rightAction.label}
+            onPress={rightAction.onPress}
+            android_ripple={{ color: colors.ripple }}
+            style={{
+              minWidth: 48,
+              height: 48,
+              paddingHorizontal: spacing['2'],
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              borderRadius: radius.sm,
+            }}
+          >
+            {rightAction.icon ? <Icon name={rightAction.icon} size={18} color={colors.action} /> : null}
+            <Text style={{ color: colors.action, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+              {rightAction.label}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
       {error ? (
-        <Text style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: 4 }}>{error}</Text>
+        <Text
+          accessibilityLiveRegion="assertive"
+          style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: spacing['1'] }}
+        >
+          {error}
+        </Text>
       ) : null}
     </View>
   );
@@ -357,6 +482,7 @@ export function SwitchRow({
   disabled = false,
   tone = 'primary',
   topDivider = false,
+  icon,
 }: {
   readonly label: string;
   readonly note?: string;
@@ -365,20 +491,31 @@ export function SwitchRow({
   readonly disabled?: boolean;
   readonly tone?: 'primary' | 'warning';
   readonly topDivider?: boolean;
+  readonly icon?: IconName;
 }): React.JSX.Element {
-  const { colors, fontSize, fontWeight } = useTheme();
+  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
   return (
-    <View
-      style={{
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={note}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      onPress={() => onValueChange(!value)}
+      style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        minHeight: 48,
-        paddingVertical: 8,
-        gap: 12,
+        minHeight: 52,
+        paddingVertical: spacing['2'],
+        paddingHorizontal: spacing['1'],
+        gap: spacing['3'],
+        borderRadius: radius.md,
+        backgroundColor: pressed ? colors.surfacePressed : 'transparent',
         ...(topDivider ? { borderTopWidth: 1, borderTopColor: colors.border } : {}),
-      }}
+      })}
     >
+      {icon ? <Icon name={icon} size={20} color={tone === 'warning' ? colors.warning : colors.textSecondary} /> : null}
       <View style={{ flex: 1 }}>
         <Text style={{ color: colors.text, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
           {label}
@@ -395,13 +532,15 @@ export function SwitchRow({
           </Text>
         ) : null}
       </View>
-      <Switch
-        disabled={disabled}
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ false: colors.borderStrong, true: tone === 'warning' ? colors.warning : colors.action }}
-      />
-    </View>
+      <View pointerEvents="none">
+        <Switch
+          disabled={disabled}
+          value={value}
+          thumbColor={colors.switchThumb}
+          trackColor={{ false: colors.borderStrong, true: tone === 'warning' ? colors.warning : colors.action }}
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -416,9 +555,17 @@ export function SectionHeader({
   readonly actionLabel?: string;
   readonly onAction?: () => void;
 }): React.JSX.Element {
-  const { colors, fontSize, fontWeight } = useTheme();
+  const { colors, fontSize, fontWeight, spacing } = useTheme();
   return (
-    <View style={styles.sectionHeader}>
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: spacing['2'],
+        gap: spacing['2'],
+      }}
+    >
       <Text
         numberOfLines={1}
         style={{
@@ -434,7 +581,13 @@ export function SectionHeader({
       {right ? (
         <View style={{ flexShrink: 0 }}>{right}</View>
       ) : actionLabel && onAction ? (
-        <Pressable onPress={onAction} hitSlop={8}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          onPress={onAction}
+          hitSlop={10}
+          style={{ minHeight: 36, justifyContent: 'center' }}
+        >
           <Text style={{ color: colors.action, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
             {actionLabel}
           </Text>
@@ -480,7 +633,7 @@ export function EmptyState({
             marginBottom: spacing['4'],
           }}
         >
-          <Text style={{ color: colors.actionSubtleText, fontSize: 22, fontWeight: fontWeight.semibold }}>
+          <Text style={{ color: colors.actionSubtleText, fontSize: fontSize.xl, fontWeight: fontWeight.semibold }}>
             {symbol}
           </Text>
         </View>
@@ -525,19 +678,20 @@ export function SegmentTabs<T extends string>({
   active,
   onChange,
 }: {
-  readonly items: ReadonlyArray<{ readonly key: T; readonly label: string }>;
+  readonly items: ReadonlyArray<{ readonly key: T; readonly label: string; readonly icon?: IconName }>;
   readonly active: T;
   readonly onChange: (key: T) => void;
 }): React.JSX.Element {
-  const { colors, radius, fontSize, fontWeight } = useTheme();
+  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
   return (
     <View
+      accessibilityRole="tablist"
       style={{
         flexDirection: 'row',
         backgroundColor: colors.surfaceSunken,
         borderRadius: radius.md,
-        padding: 4,
-        gap: 4,
+        padding: spacing['1'],
+        gap: spacing['1'],
       }}
     >
       {items.map((item) => {
@@ -545,19 +699,29 @@ export function SegmentTabs<T extends string>({
         return (
           <Pressable
             key={item.key}
+            accessibilityRole="tab"
+            accessibilityLabel={item.label}
+            accessibilityState={{ selected }}
             onPress={() => onChange(item.key)}
+            hitSlop={{ top: 2, bottom: 2 }}
             style={{
               flex: 1,
-              minHeight: 38,
+              minHeight: 44,
               borderRadius: radius.sm,
               backgroundColor: selected ? colors.surface : 'transparent',
               alignItems: 'center',
               justifyContent: 'center',
-              paddingHorizontal: 8,
+              paddingHorizontal: spacing['2'],
+              flexDirection: 'row',
+              gap: spacing['1'],
             }}
           >
+            {item.icon ? (
+              <Icon name={item.icon} size={16} color={selected ? colors.text : colors.textMuted} />
+            ) : null}
             <Text
               numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
               style={{
                 color: selected ? colors.text : colors.textMuted,
                 fontSize: fontSize.sm,
@@ -573,26 +737,127 @@ export function SegmentTabs<T extends string>({
   );
 }
 
-const styles = StyleSheet.create({
-  fieldGroup: {
-    marginBottom: 18,
-  },
-  fieldLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  fieldLabelActions: {
-    flexDirection: 'row',
-    gap: 14,
-    alignItems: 'center',
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    gap: 8,
-  },
-});
+export type TextInputHandle = React.ComponentRef<typeof TextInput>;
+
+export function SearchBar({
+  value,
+  onChangeText,
+  placeholder = '搜索',
+  autoFocus = false,
+  inputRef,
+}: {
+  readonly value: string;
+  readonly onChangeText: (text: string) => void;
+  readonly placeholder?: string;
+  readonly autoFocus?: boolean;
+  readonly inputRef?: React.RefObject<TextInputHandle | null>;
+}): React.JSX.Element {
+  const { colors, radius, fontSize, spacing } = useTheme();
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: focused ? colors.focusRingBg : colors.surface,
+        borderColor: focused ? colors.focusRing : colors.borderSubtle,
+        borderWidth: focused ? 2 : 1,
+        borderRadius: radius.md,
+        paddingLeft: spacing['3'],
+        paddingRight: spacing['1'],
+        minHeight: 48,
+        gap: spacing['2'],
+      }}
+    >
+      <Icon name="search" size={20} color={colors.textMuted} />
+      <TextInput
+        ref={inputRef}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        autoFocus={autoFocus}
+        autoCorrect={false}
+        returnKeyType="search"
+        accessibilityLabel="搜索密码库"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={{
+          flex: 1,
+          color: colors.text,
+          fontSize: fontSize.base,
+          paddingVertical: spacing['2'],
+          minHeight: 44,
+        }}
+      />
+      {value.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="清除搜索"
+          onPress={() => onChangeText('')}
+          android_ripple={{ color: colors.ripple, borderless: true }}
+          style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Icon name="x" size={18} color={colors.textMuted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function FilterChip({
+  label,
+  selected = false,
+  onPress,
+  icon,
+  showCheck = false,
+  accessibilityLabel,
+}: {
+  readonly label: string;
+  readonly selected?: boolean;
+  readonly onPress: () => void;
+  readonly icon?: IconName;
+  readonly showCheck?: boolean;
+  readonly accessibilityLabel?: string;
+}): React.JSX.Element {
+  const { colors, radius, fontSize, fontWeight, spacing } = useTheme();
+  const fg = selected ? colors.actionText : colors.textSecondary;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+      android_ripple={{ color: colors.ripple }}
+      style={({ pressed }) => ({
+        minHeight: 36,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing['1'],
+        backgroundColor: selected ? colors.action : pressed ? colors.surfacePressed : colors.surface,
+        borderWidth: selected ? 0 : 1,
+        borderColor: colors.borderSubtle,
+        borderRadius: radius.full,
+        paddingHorizontal: spacing['3'],
+        justifyContent: 'center',
+      })}
+    >
+      {showCheck && selected ? <Icon name="check" size={14} color={fg} /> : null}
+      {icon ? <Icon name={icon} size={16} color={fg} /> : null}
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.25}
+        style={{
+          color: fg,
+          fontSize: fontSize.xs,
+          fontWeight: fontWeight.semibold,
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}

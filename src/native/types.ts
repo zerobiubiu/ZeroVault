@@ -30,6 +30,27 @@ export interface AutofillEntryPayload {
   readonly username: string;
   readonly password: string;
   readonly url: string;
+  /** 附加多 URL / 原生 App 包名关联（KP2A_URL* / URL_*） */
+  readonly urls?: readonly string[];
+  /** 标准 otpauth:// URI（仅用于本机进程内自动填充后自动复制 2FA 验证码） */
+  readonly totpUri?: string;
+}
+
+export interface SafBackupItem {
+  readonly name: string;
+  readonly relativePath: string;
+  readonly size: number;
+  readonly modifiedAt: number;
+}
+
+export interface InstalledAppInfo {
+  readonly packageName: string;
+  readonly label: string;
+}
+
+export interface AutofillPickRequest {
+  readonly packageName: string | null;
+  readonly webDomain: string | null;
 }
 
 export interface PendingAutofillSave {
@@ -155,6 +176,15 @@ export interface NativeStorageBridge {
   createDocument(suggestedName: string): Promise<SafDocumentHandle>;
   readDocumentBase64(uriString: string): Promise<string>;
   writeDocumentBase64(uriString: string, dataB64: string): Promise<boolean>;
+  computeSafDocumentSha256?(uriString: string): Promise<string | null>;
+  listSafBackups?(): Promise<readonly SafBackupItem[]>;
+  listInstalledApps?(): Promise<readonly InstalledAppInfo[]>;
+  setCustomTrustedBrowsers?(packages: readonly string[]): Promise<boolean>;
+  deliverAutofillSelectedEntry?(entryId: string): Promise<boolean>;
+  consumeAutofillPickRequest?(): Promise<AutofillPickRequest | null>;
+  consumePendingOpenUri?(): Promise<{ readonly uri: string; readonly displayName: string } | null>;
+  configureScreenOffLock?(enabled: boolean): Promise<boolean>;
+  consumeScreenOffLocked?(): Promise<boolean>;
   readPrivateFileBase64(relativePath: string): Promise<string | null>;
   writePrivateFileBase64(relativePath: string, dataB64: string): Promise<boolean>;
   deletePrivateFile(relativePath: string): Promise<boolean>;
@@ -163,10 +193,14 @@ export interface NativeStorageBridge {
   getSystemInsetsSync?(): SystemWindowInsets;
   setSystemBarsStyle?(darkIcons: boolean): void;
   copySensitiveToClipboard(text: string, label: string, clearAfterMs: number): Promise<boolean>;
+  triggerHaptic?(kind: 'confirm' | 'reject'): Promise<boolean>;
   isAutofillServiceEnabled(): Promise<boolean>;
   openAutofillSettings(): Promise<boolean>;
   configureAutofillAutoLock?(timeoutMs: number): Promise<boolean>;
+  /** 注意：必须与 Kotlin @ReactMethod 原始参数签名一致（两个独立原始参数，而非对象） */
+  configureAutofillPrefs?(clipboardClearMs: number, copyTotpEnabled: boolean): Promise<boolean>;
   syncAutofillSession(vaultId: string, entries: readonly AutofillEntryPayload[]): Promise<boolean>;
   clearAutofillSession(): Promise<boolean>;
   consumePendingAutofillSave(): Promise<PendingAutofillSave | null>;
+  consumeAutofillSearchRequest?(): Promise<boolean>;
 }

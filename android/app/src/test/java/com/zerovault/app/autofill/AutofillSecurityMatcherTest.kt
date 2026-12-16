@@ -3,6 +3,7 @@ package com.zerovault.app.autofill
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,6 +62,68 @@ class AutofillSecurityMatcherTest {
     // 合法同 eTLD+1 子域匹配
     assertEquals(1, AutofillSecurityMatcher.matchScore(githubEntry, "com.android.chrome", "gist.github.com", "https"))
     assertEquals(2, AutofillSecurityMatcher.matchScore(githubEntry, "com.android.chrome", "www.github.com", "https"))
+  }
+
+  @Test
+  fun matchesMultipleUrlsIncludingWebAndNativeApp() {
+    val multiEntry = AutofillEntryRecord(
+      id = "multi",
+      title = "GitHub Multi",
+      username = "alice",
+      password = "secret",
+      url = "https://github.com",
+      additionalUrls = listOf("androidapp://com.github.android", "https://gist.github.com"),
+    )
+
+    assertEquals(2, AutofillSecurityMatcher.matchScore(multiEntry, "com.android.chrome", "github.com", "https"))
+    assertEquals(2, AutofillSecurityMatcher.matchScore(multiEntry, "com.github.android", null, null))
+    assertEquals(2, AutofillSecurityMatcher.matchScore(multiEntry, "com.android.chrome", "gist.github.com", "https"))
+  }
+
+  @Test
+  fun rejectsProtocolDowngradeForAdditionalUrls() {
+    val entry = AutofillEntryRecord(
+      id = "multi-http",
+      title = "Bank",
+      username = "alice",
+      password = "secret",
+      url = "androidapp://com.bank.app",
+      additionalUrls = listOf("https://bank.example.com"),
+    )
+
+    assertEquals(0, AutofillSecurityMatcher.matchScore(entry, "com.android.chrome", "bank.example.com", "http"))
+    assertEquals(2, AutofillSecurityMatcher.matchScore(entry, "com.android.chrome", "bank.example.com", "https"))
+  }
+
+  @Test
+  fun pendingSaveSurvivesTimeoutWithinFiveMinutesUntilManualClear() {
+    var now = 10_000L
+    AutofillSessionStore.elapsedClock = { now }
+    AutofillSessionStore.clearScheduler = { _, _ -> }
+    AutofillSessionStore.cancelScheduledClear = { }
+
+    AutofillSessionStore.configureAutoLock(60_000L)
+    AutofillSessionStore.update(
+      "vault-1",
+      listOf(AutofillEntryRecord("1", "GitHub", "u", "p", "https://github.com")),
+    )
+    AutofillSessionStore.recordPendingSave(
+      PendingAutofillSave("com.example", "example.com", "u", "p", System.currentTimeMillis()),
+    )
+    AutofillSessionStore.onAppBackgrounded()
+    now += 61_000L
+    assertFalse(AutofillSessionStore.isUnlocked())
+    assertNotNull(AutofillSessionStore.consumePendingSave())
+
+    AutofillSessionStore.update(
+      "vault-1",
+      listOf(AutofillEntryRecord("1", "GitHub", "u", "p", "https://github.com")),
+    )
+    AutofillSessionStore.recordPendingSave(
+      PendingAutofillSave("com.example", "example.com", "u", "p", System.currentTimeMillis()),
+    )
+    AutofillSessionStore.clear()
+    assertNull(AutofillSessionStore.consumePendingSave())
   }
 
   @Test

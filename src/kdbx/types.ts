@@ -100,6 +100,7 @@ export interface VaultHistorySnapshot {
 export interface VaultHistoryDetail extends VaultHistorySnapshot {
   readonly password: string;
   readonly notes: string;
+  readonly customFields?: readonly { readonly key: string; readonly value: string; readonly protected: boolean }[];
 }
 
 export interface VaultCryptoSettings {
@@ -113,6 +114,8 @@ export interface VaultCryptoSettings {
 }
 
 export interface VaultCryptoSettingsPatch {
+  /** 可选：将 KDBX 3.1 升级转换至 KDBX 4.1 */
+  readonly targetVersion?: KdbxVersion;
   readonly cipher?: KdbxCipher;
   readonly kdf?: KdbxKdf;
   readonly kdfIterations?: number;
@@ -121,10 +124,16 @@ export interface VaultCryptoSettingsPatch {
   readonly aesRounds?: number;
 }
 
+export interface VaultDeletedObject {
+  readonly uuid: string;
+  readonly deletionTime: string;
+}
+
 export interface VaultMergeReport {
   readonly addedGroups: number;
   readonly addedEntries: number;
   readonly updatedEntries: number;
+  readonly deletedEntries: number;
   readonly preservedHistorySnapshots: number;
 }
 
@@ -294,6 +303,10 @@ export interface VaultModel {
   readAttachment(entryId: string, attachmentId: string): Uint8Array;
   readHistoryEntry(entryId: string, historyIndex: number): VaultHistoryDetail;
   restoreHistorySnapshot(entryId: string, historyIndex: number): VaultEntrySummary;
+  deleteHistorySnapshot?(entryId: string, historyIndex: number): void;
+  clearHistory?(entryId?: string): number;
+  cloneEntry?(entryId: string): VaultEntrySummary;
+  listDeletedObjects?(): readonly VaultDeletedObject[];
   upsertGroup(input: VaultGroupInput): VaultGroup;
   deleteGroup(groupId: string, options?: { permanent?: boolean }): void;
   emptyRecycleBin(): number;
@@ -313,13 +326,15 @@ export interface VaultModel {
   serialize(): Promise<Uint8Array>;
   /** 导出当前会话的 KDF 派生键副本（仅用于写入 BiometricPrompt StrongBox/TEE 硬件封包） */
   exportBiometricKdfCache?(): PrecomputedTransformedKey | null;
-  /** 单遍 O(N) 导出可自动填充的非回收站条目（供 Android Autofill 后台异步同步，避免 O(N²) 查树阻塞） */
+  /** 单遍 O(N) 导出可自动填充的非回收站条目（含多 URL、展开字段引用与标准化 TOTP URI） */
   exportAutofillEntries?(): readonly {
     readonly id: string;
     readonly title: string;
     readonly username: string;
     readonly password: string;
     readonly url: string;
+    readonly urls?: readonly string[];
+    readonly totpUri?: string;
   }[];
   /** 事务副本：用于写入/同步失败时回滚 */
   fork(): VaultModel;

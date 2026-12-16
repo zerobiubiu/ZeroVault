@@ -1,9 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import {
+  avatarPaletteDark,
+  avatarPaletteLight,
   darkColors,
   lightColors,
   primitiveTokens,
+  type AvatarSwatch,
   type ThemeColors,
   type ThemeMode,
 } from './tokens';
@@ -12,11 +15,16 @@ export interface ThemeContextValue {
   readonly mode: ThemeMode;
   readonly isDark: boolean;
   readonly colors: ThemeColors;
+  readonly avatarPalette: readonly AvatarSwatch[];
   readonly spacing: typeof primitiveTokens.spacing;
   readonly radius: typeof primitiveTokens.radius;
   readonly fontSize: typeof primitiveTokens.fontSize;
   readonly fontWeight: typeof primitiveTokens.fontWeight;
+  readonly lineHeight: typeof primitiveTokens.lineHeight;
   readonly borderWidth: typeof primitiveTokens.borderWidth;
+  readonly opacity: typeof primitiveTokens.opacity;
+  readonly elevation: typeof primitiveTokens.elevation;
+  readonly zIndex: typeof primitiveTokens.zIndex;
   readonly setMode: (next: ThemeMode) => void;
 }
 
@@ -52,11 +60,16 @@ export function ThemeProvider({
       mode,
       isDark,
       colors: isDark ? darkColors : lightColors,
+      avatarPalette: isDark ? avatarPaletteDark : avatarPaletteLight,
       spacing: primitiveTokens.spacing,
       radius: primitiveTokens.radius,
       fontSize: primitiveTokens.fontSize,
       fontWeight: primitiveTokens.fontWeight,
+      lineHeight: primitiveTokens.lineHeight,
       borderWidth: primitiveTokens.borderWidth,
+      opacity: primitiveTokens.opacity,
+      elevation: primitiveTokens.elevation,
+      zIndex: primitiveTokens.zIndex,
       setMode,
     };
   }, [mode, setMode, systemScheme]);

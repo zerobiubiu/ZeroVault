@@ -1,4 +1,5 @@
 export * from './types';
+export { buildBaseEntryIndex, buildConflictEntryDiff, type ConflictDiffContext } from './conflict-diff';
 export { isStrongEtag, normalizeWebDavUrl, parseEtagHeader, WebDavClient, type WebDavDownloadResult, type WebDavRequestOptions } from './webdav';
 export {
   hashBytes,

@@ -1,12 +1,14 @@
 package com.zerovault.app.storage
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -16,7 +18,9 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.autofill.AutofillManager
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.facebook.react.bridge.ActivityEventListener
@@ -28,8 +32,10 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
+import com.zerovault.app.MainActivity
 import com.zerovault.app.MainApplication
 import com.zerovault.app.autofill.AutofillEntryRecord
+import com.zerovault.app.autofill.AutofillSecurityMatcher
 import com.zerovault.app.autofill.AutofillSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +45,11 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -75,6 +83,21 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
   private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
     // 任意外部复制都会递增代次，使既有延迟清除任务自动失效，绝不误清用户后续复制内容
     clipboardGeneration.incrementAndGet()
+  }
+
+  @Volatile
+  private var screenOffLockEnabled = false
+  private val screenOffLockedFlag = AtomicBoolean(false)
+  @Volatile
+  private var screenOffReceiverRegistered = false
+
+  private val screenOffReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+      if (!screenOffLockEnabled) return
+      AutofillSessionStore.clear()
+      screenOffLockedFlag.set(true)
+    }
   }
 
   private val activityListener: ActivityEventListener = object : BaseActivityEventListener() {
@@ -130,6 +153,15 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
         // 忽略反注册异常
       }
       clipListenerRegistered = false
+    }
+    screenOffLockEnabled = false
+    if (screenOffReceiverRegistered) {
+      try {
+        reactContext.unregisterReceiver(screenOffReceiver)
+      } catch (_: Exception) {
+        // 忽略反注册异常
+      }
+      screenOffReceiverRegistered = false
     }
     scope.cancel()
     super.invalidate()
@@ -591,11 +623,66 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun configureAutofillPrefs(clipboardClearMs: Int, copyTotpEnabled: Boolean, promise: Promise) {
+    AutofillSessionStore.configurePrefs(clipboardClearMs.toLong(), copyTotpEnabled)
+    promise.resolve(true)
+  }
+
+  @ReactMethod
+  fun triggerHaptic(kind: String, promise: Promise) {
+    val activity = reactContext.currentActivity
+    if (activity == null) {
+      promise.resolve(false)
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        val decor = activity.window?.decorView
+        if (decor == null) {
+          promise.resolve(false)
+          return@runOnUiThread
+        }
+        val effect = if (kind == "reject") {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.REJECT
+          } else {
+            HapticFeedbackConstants.LONG_PRESS
+          }
+        } else {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+          } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+          }
+        }
+        promise.resolve(decor.performHapticFeedback(effect))
+      } catch (_: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun consumeAutofillSearchRequest(promise: Promise) {
+    promise.resolve(com.zerovault.app.MainActivity.consumeOpenSearchRequest())
+  }
+
+  @ReactMethod
   fun syncAutofillSession(vaultId: String, entries: ReadableArray, promise: Promise) {
     try {
       val list = ArrayList<AutofillEntryRecord>(entries.size())
       for (i in 0 until entries.size()) {
         val map = entries.getMap(i) ?: continue
+        val extraUrls = ArrayList<String>()
+        if (map.hasKey("urls") && !map.isNull("urls")) {
+          val urls = map.getArray("urls")
+          if (urls != null) {
+            for (j in 0 until urls.size()) {
+              val value = urls.getString(j)
+              if (!value.isNullOrBlank()) extraUrls.add(value)
+            }
+          }
+        }
         list.add(
           AutofillEntryRecord(
             id = map.getString("id") ?: continue,
@@ -603,6 +690,8 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
             username = map.getString("username") ?: "",
             password = map.getString("password") ?: "",
             url = map.getString("url") ?: "",
+            totpUri = map.getString("totpUri") ?: "",
+            additionalUrls = extraUrls,
           ),
         )
       }
@@ -634,5 +723,208 @@ class SafStorageModule(private val reactContext: ReactApplicationContext) :
       putDouble("capturedAt", pending.capturedAt.toDouble())
     }
     promise.resolve(map)
+  }
+
+  @ReactMethod
+  fun computeSafDocumentSha256(uriString: String, promise: Promise) {
+    scope.launch {
+      try {
+        val uri = assertContentUri(uriString)
+        var declaredTooLarge = false
+        try {
+          reactContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+              declaredTooLarge = cursor.getLong(0) > MAX_FILE_BYTES
+            }
+          }
+        } catch (_: Exception) {
+          // 元信息查询失败时交由流式读取执行上限校验
+        }
+        if (declaredTooLarge) {
+          promise.reject("SAF_READ_ERROR", "文件体积超过 ${MAX_FILE_BYTES / (1024 * 1024)} MiB 安全上限")
+          return@launch
+        }
+        val input = try {
+          reactContext.contentResolver.openInputStream(uri)
+        } catch (_: Exception) {
+          null
+        }
+        if (input == null) {
+          promise.resolve(null)
+          return@launch
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        var streamTooLarge = false
+        input.use { stream ->
+          while (true) {
+            val read = stream.read(buf)
+            if (read < 0) break
+            total += read
+            if (total > MAX_FILE_BYTES) {
+              streamTooLarge = true
+              break
+            }
+            digest.update(buf, 0, read)
+          }
+        }
+        if (streamTooLarge) {
+          promise.reject("SAF_READ_ERROR", "文件体积超过 ${MAX_FILE_BYTES / (1024 * 1024)} MiB 安全上限")
+          return@launch
+        }
+        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        promise.resolve(sha256)
+      } catch (e: SecurityException) {
+        promise.resolve(null)
+      } catch (e: IOException) {
+        promise.resolve(null)
+      } catch (e: IllegalArgumentException) {
+        promise.reject("SAF_READ_ERROR", e.message, e)
+      } catch (e: Exception) {
+        promise.resolve(null)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun listSafBackups(promise: Promise) {
+    scope.launch {
+      try {
+        val backupsDir = resolveSafePrivateFile("backups")
+        val files = if (backupsDir.exists() && backupsDir.isDirectory) {
+          backupsDir.listFiles()?.filter { it.isFile && it.name.endsWith(".bak.kdbx") } ?: emptyList()
+        } else {
+          emptyList()
+        }
+        val result = Arguments.createArray()
+        files.sortedByDescending { it.lastModified() }.forEach { file ->
+          result.pushMap(Arguments.createMap().apply {
+            putString("name", file.name)
+            putString("relativePath", "backups/${file.name}")
+            putDouble("size", file.length().toDouble())
+            putDouble("modifiedAt", file.lastModified().toDouble())
+          })
+        }
+        promise.resolve(result)
+      } catch (e: Exception) {
+        promise.reject("SAF_BACKUP_LIST_ERROR", e.message, e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun listInstalledApps(promise: Promise) {
+    scope.launch {
+      try {
+        val pm = reactContext.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveInfos = pm.queryIntentActivities(launcherIntent, 0)
+        val selfPackage = reactContext.packageName
+        val seen = HashSet<String>()
+        val apps = ArrayList<Pair<String, String>>()
+        for (info in resolveInfos) {
+          val packageName = info.activityInfo?.packageName ?: continue
+          if (packageName == selfPackage || !seen.add(packageName)) continue
+          val label = try {
+            info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: packageName
+          } catch (_: Exception) {
+            packageName
+          }
+          apps.add(packageName to label)
+        }
+        apps.sortBy { it.second }
+        val result = Arguments.createArray()
+        for ((packageName, label) in apps) {
+          result.pushMap(Arguments.createMap().apply {
+            putString("packageName", packageName)
+            putString("label", label)
+          })
+        }
+        promise.resolve(result)
+      } catch (e: Exception) {
+        promise.reject("APP_LIST_ERROR", e.message, e)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun setCustomTrustedBrowsers(packages: ReadableArray, promise: Promise) {
+    try {
+      val list = ArrayList<String>(packages.size())
+      for (i in 0 until packages.size()) {
+        val value = packages.getString(i)
+        if (!value.isNullOrBlank()) list.add(value.trim())
+      }
+      AutofillSecurityMatcher.setCustomTrustedBrowsers(list)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("TRUSTED_BROWSERS_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun deliverAutofillSelectedEntry(entryId: String, promise: Promise) {
+    try {
+      promise.resolve(AutofillSessionStore.deliverPickedEntry(entryId))
+    } catch (e: Exception) {
+      promise.reject("AUTOFILL_DELIVER_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun consumeAutofillPickRequest(promise: Promise) {
+    val pending = MainActivity.consumeAutofillPickRequest()
+    if (pending == null) {
+      promise.resolve(null)
+      return
+    }
+    val map = Arguments.createMap().apply {
+      putString("packageName", pending.first)
+      putString("webDomain", pending.second)
+    }
+    promise.resolve(map)
+  }
+
+  @ReactMethod
+  fun consumePendingOpenUri(promise: Promise) {
+    val pending = MainActivity.consumePendingOpenUri()
+    if (pending == null) {
+      promise.resolve(null)
+      return
+    }
+    val map = Arguments.createMap().apply {
+      putString("uri", pending.first)
+      putString("displayName", pending.second)
+    }
+    promise.resolve(map)
+  }
+
+  @ReactMethod
+  fun configureScreenOffLock(enabled: Boolean, promise: Promise) {
+    screenOffLockEnabled = enabled
+    if (!enabled) {
+      promise.resolve(true)
+      return
+    }
+    try {
+      if (!screenOffReceiverRegistered) {
+        ContextCompat.registerReceiver(
+          reactContext,
+          screenOffReceiver,
+          IntentFilter(Intent.ACTION_SCREEN_OFF),
+          ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        screenOffReceiverRegistered = true
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("SCREEN_OFF_LOCK_ERROR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun consumeScreenOffLocked(promise: Promise) {
+    promise.resolve(screenOffLockedFlag.getAndSet(false))
   }
 }

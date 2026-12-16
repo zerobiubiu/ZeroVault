@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createFallbackCryptoProvider } from '../../src/kdbx';
 import {
+  canDisableCharset,
+  DEFAULT_PASSWORD_OPTIONS,
   evaluatePassphraseStrength,
   evaluatePasswordStrength,
   generatePassphrase,
   generatePassword,
   generatePin,
   PASSPHRASE_WORDLIST,
+  PASSWORD_PRESETS,
   shouldAutoLock,
 } from '../../src/security';
 
@@ -49,6 +52,21 @@ describe('密码生成器、强度评估与自动锁库', () => {
     expect(shouldAutoLock(null, 999_999, 0)).toBe(false);
     // 时钟向前拨回时按安全失败原则立即锁库
     expect(shouldAutoLock(50_000, 10_000, 60_000)).toBe(true);
+  });
+
+  it('生成器最少保留一种字符类型，并内置常用场景快捷预设', () => {
+    const onlyLower = {
+      ...DEFAULT_PASSWORD_OPTIONS,
+      uppercase: false,
+      lowercase: true,
+      digits: false,
+      symbols: false,
+    };
+    expect(canDisableCharset(onlyLower, 'lowercase')).toBe(false);
+    expect(canDisableCharset(onlyLower, 'digits')).toBe(true);
+    expect(canDisableCharset(DEFAULT_PASSWORD_OPTIONS, 'symbols')).toBe(true);
+    expect(PASSWORD_PRESETS.map((p) => p.options.length)).toEqual([20, 16, 32]);
+    expect(PASSWORD_PRESETS[1]!.options.symbols).toBe(false);
   });
 
   it('生成器遇到 NaN 长度安全回退为合法默认值；1296 词表无重复且评估真实词组熵与 l33t 弱口令', () => {

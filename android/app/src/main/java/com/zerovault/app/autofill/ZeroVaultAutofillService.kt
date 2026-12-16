@@ -16,6 +16,7 @@ import android.service.autofill.InlinePresentation
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import android.graphics.drawable.Icon as AndroidIcon
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
@@ -45,8 +46,10 @@ class ZeroVaultAutofillService : AutofillService() {
     val crossOriginConflict: Boolean,
     val usernameIds: MutableList<AutofillId> = mutableListOf(),
     val passwordIds: MutableList<AutofillId> = mutableListOf(),
+    val otpIds: MutableList<AutofillId> = mutableListOf(),
   ) {
-    fun hasFillableFields(): Boolean = !crossOriginConflict && (usernameIds.isNotEmpty() || passwordIds.isNotEmpty())
+    fun hasFillableFields(): Boolean = !crossOriginConflict &&
+      (usernameIds.isNotEmpty() || passwordIds.isNotEmpty() || otpIds.isNotEmpty())
   }
 
   companion object {
@@ -59,6 +62,7 @@ class ZeroVaultAutofillService : AutofillService() {
       val seenOrigins = linkedSetOf<Pair<String?, String>>()
       val usernameIds = mutableListOf<AutofillId>()
       val passwordIds = mutableListOf<AutofillId>()
+      val otpIds = mutableListOf<AutofillId>()
 
       fun traverse(
         node: AssistStructure.ViewNode,
@@ -88,8 +92,31 @@ class ZeroVaultAutofillService : AutofillService() {
           val inputType = node.inputType
           val isPasswordInput = isPasswordInputTypeStatic(inputType)
 
+          val isOtpField = hints.any {
+            it.contains("smsotp") ||
+              it.contains("otp") ||
+              it.contains("2fa") ||
+              it.contains("onetimecode")
+          } ||
+            idEntry.contains("otp") ||
+            idEntry.contains("totp") ||
+            idEntry.contains("2fa") ||
+            idEntry.contains("verify_code") ||
+            idEntry.contains("captcha_otp") ||
+            hintText.contains("验证码") ||
+            hintText.contains("动态码") ||
+            hintText.contains("两步") ||
+            hintText.contains("二次验证") ||
+            hintText.contains("2fa") ||
+            hintText.contains("one-time")
+
           var matched = false
           when {
+            isOtpField -> {
+              otpIds.add(autofillId)
+              matched = true
+            }
+
             hints.any { it.contains("password") } ||
               isPasswordInput ||
               idEntry.contains("password") ||
@@ -139,6 +166,7 @@ class ZeroVaultAutofillService : AutofillService() {
         crossOriginConflict = crossOriginConflict,
         usernameIds = usernameIds,
         passwordIds = passwordIds,
+        otpIds = otpIds,
       )
     }
 
@@ -162,10 +190,18 @@ class ZeroVaultAutofillService : AutofillService() {
         0
       }
 
+      val copyTotpEnabled = AutofillSessionStore.isCopyTotpEnabled()
+      var addedAnyRow = false
+
       matches.forEachIndexed { idx, entry ->
         if (cancellationSignal?.isCanceled == true) return null
         val title = entry.title.ifBlank { "ZeroVault 凭据" }
-        val subtitle = if (entry.username.isNotBlank()) entry.username else entry.url
+        val needsTotpCode = (copyTotpEnabled || form.otpIds.isNotEmpty()) && entry.totpUri.isNotBlank()
+        val computedTotpCode = if (needsTotpCode) AutofillTotp.computeCodeFromUri(entry.totpUri) else null
+        val entryHasTotp = copyTotpEnabled && computedTotpCode != null
+        val otpFillCode = if (form.otpIds.isNotEmpty()) computedTotpCode else null
+        val baseSubtitle = if (entry.username.isNotBlank()) entry.username else entry.url
+        val subtitle = if (entryHasTotp) "${baseSubtitle.ifBlank { "凭据" }} · 自动复制 2FA" else baseSubtitle
         val presentation = buildRowPresentationStatic(context, title, subtitle)
         val inlinePresentation = if (
           Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -194,9 +230,63 @@ class ZeroVaultAutofillService : AutofillService() {
             attached = true
           }
         }
-        if (attached) {
-          responseBuilder.addDataset(datasetBuilder.build())
+        if (otpFillCode != null) {
+          for (oid in form.otpIds) {
+            setDatasetValue(datasetBuilder, oid, otpFillCode, presentation, inlinePresentation)
+            attached = true
+          }
         }
+        if (attached) {
+          if (entryHasTotp) {
+            val copyIntent = Intent(context, AutofillAuthActivity::class.java).apply {
+              putExtra(AutofillAuthActivity.EXTRA_TARGET_PACKAGE, form.packageName)
+              putExtra(AutofillAuthActivity.EXTRA_TARGET_DOMAIN, form.webDomain)
+              putExtra(AutofillAuthActivity.EXTRA_COPY_TOTP_ENTRY_ID, entry.id)
+            }
+            val copyFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            datasetBuilder.setAuthentication(
+              PendingIntent.getActivity(context, 4000 + idx, copyIntent, copyFlags).intentSender,
+            )
+          }
+          responseBuilder.addDataset(datasetBuilder.build())
+          addedAnyRow = true
+        }
+      }
+
+      if (form.hasFillableFields()) {
+        val searchIntent = Intent(context, AutofillAuthActivity::class.java).apply {
+          putExtra(AutofillAuthActivity.EXTRA_OPEN_SEARCH, true)
+          putExtra(AutofillAuthActivity.EXTRA_PICK_MODE, true)
+          putExtra(AutofillAuthActivity.EXTRA_TARGET_PACKAGE, form.packageName)
+          putExtra(AutofillAuthActivity.EXTRA_TARGET_DOMAIN, form.webDomain)
+        }
+        val searchFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val searchSender = PendingIntent.getActivity(context, 1099, searchIntent, searchFlags).intentSender
+        val title = "在 ZeroVault 中搜索其他凭据…"
+        val subtitle = form.webDomain ?: form.packageName ?: "打开密码库手动搜索"
+        val presentation = buildRowPresentationStatic(context, title, subtitle)
+        val allIds = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
+        if (
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+          inlineRequest != null &&
+          inlineRequest.inlinePresentationSpecs.isNotEmpty()
+        ) {
+          val inlineSearch = buildInlinePresentationStatic(
+            context,
+            inlineRequest.inlinePresentationSpecs[0],
+            title,
+            subtitle,
+            requestCode = 1098,
+          )
+          @Suppress("DEPRECATION")
+          responseBuilder.setAuthentication(allIds, searchSender, presentation, inlineSearch)
+        } else {
+          @Suppress("DEPRECATION")
+          responseBuilder.setAuthentication(allIds, searchSender, presentation)
+        }
+        addedAnyRow = true
       }
 
       val saveType = when {
@@ -213,7 +303,47 @@ class ZeroVaultAutofillService : AutofillService() {
         responseBuilder.setSaveInfo(saveBuilder.build())
       }
 
-      return if (matches.isEmpty() && saveType == 0) null else responseBuilder.build()
+      return if (!addedAnyRow && saveType == 0) null else responseBuilder.build()
+    }
+
+    internal fun buildDatasetForEntry(
+      context: Context,
+      form: ParsedForm,
+      entry: AutofillEntryRecord,
+    ): Dataset? {
+      val title = entry.title.ifBlank { "ZeroVault 凭据" }
+      val subtitle = if (entry.username.isNotBlank()) entry.username else entry.url
+      val presentation = buildRowPresentationStatic(context, title, subtitle)
+      val totpCode = if (form.otpIds.isNotEmpty() && entry.totpUri.isNotBlank()) {
+        AutofillTotp.computeCodeFromUri(entry.totpUri)
+      } else {
+        null
+      }
+      @Suppress("DEPRECATION")
+      val builder = Dataset.Builder(presentation)
+      var attached = false
+      for (uid in form.usernameIds) {
+        if (entry.username.isNotEmpty()) {
+          @Suppress("DEPRECATION")
+          builder.setValue(uid, AutofillValue.forText(entry.username), presentation)
+          attached = true
+        }
+      }
+      for (pid in form.passwordIds) {
+        if (entry.password.isNotEmpty()) {
+          @Suppress("DEPRECATION")
+          builder.setValue(pid, AutofillValue.forText(entry.password), presentation)
+          attached = true
+        }
+      }
+      if (totpCode != null) {
+        for (oid in form.otpIds) {
+          @Suppress("DEPRECATION")
+          builder.setValue(oid, AutofillValue.forText(totpCode), presentation)
+          attached = true
+        }
+      }
+      return if (attached) builder.build() else null
     }
 
     @Suppress("DEPRECATION")
@@ -234,7 +364,12 @@ class ZeroVaultAutofillService : AutofillService() {
     internal fun buildRowPresentationStatic(context: Context, title: String, subtitle: String): RemoteViews {
       return RemoteViews(context.packageName, R.layout.autofill_suggestion_item).apply {
         setTextViewText(R.id.autofill_title, title)
-        setTextViewText(R.id.autofill_subtitle, subtitle)
+        if (subtitle.isBlank()) {
+          setViewVisibility(R.id.autofill_subtitle, View.GONE)
+        } else {
+          setViewVisibility(R.id.autofill_subtitle, View.VISIBLE)
+          setTextViewText(R.id.autofill_subtitle, subtitle)
+        }
       }
     }
 
@@ -260,6 +395,11 @@ class ZeroVaultAutofillService : AutofillService() {
           .setTitle(title)
         if (subtitle.isNotBlank()) {
           contentBuilder.setSubtitle(subtitle)
+        }
+        try {
+          contentBuilder.setStartIcon(AndroidIcon.createWithResource(context, R.drawable.ic_zerovault_shield))
+        } catch (_: Exception) {
+          // 部分厂商输入法不支持起始图标时自动降级为纯文本卡片
         }
         contentBuilder.setContentDescription("$title $subtitle")
         InlinePresentation(contentBuilder.build().slice, spec, false)
@@ -315,7 +455,7 @@ class ZeroVaultAutofillService : AutofillService() {
 
     if (!AutofillSessionStore.isUnlocked()) {
       val responseBuilder = FillResponse.Builder()
-      val allIds = (form.usernameIds + form.passwordIds).toTypedArray()
+      val allIds = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
       val authIntent = Intent(this, AutofillAuthActivity::class.java).apply {
         putExtra(AutofillAuthActivity.EXTRA_TARGET_PACKAGE, form.packageName)
         putExtra(AutofillAuthActivity.EXTRA_TARGET_DOMAIN, form.webDomain)
@@ -340,6 +480,18 @@ class ZeroVaultAutofillService : AutofillService() {
       } else {
         @Suppress("DEPRECATION")
         responseBuilder.setAuthentication(allIds, sender, presentation)
+      }
+      if (form.passwordIds.isNotEmpty()) {
+        val saveType = if (form.usernameIds.isNotEmpty()) {
+          SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        } else {
+          SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        }
+        val saveBuilder = SaveInfo.Builder(saveType, form.passwordIds.toTypedArray())
+        if (form.usernameIds.isNotEmpty()) {
+          saveBuilder.setOptionalIds(form.usernameIds.toTypedArray())
+        }
+        responseBuilder.setSaveInfo(saveBuilder.build())
       }
       callback.onSuccess(responseBuilder.build())
       return

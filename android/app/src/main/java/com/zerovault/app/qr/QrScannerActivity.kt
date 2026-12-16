@@ -5,15 +5,24 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -24,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -31,7 +41,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -52,25 +65,36 @@ class QrScannerActivity : AppCompatActivity() {
 
   companion object {
     const val EXTRA_QR_TEXT = "com.zerovault.app.extra.QR_TEXT"
+    private const val COLOR_BRAND_CYAN = 0xFF31A6C7.toInt()
+    private const val COLOR_BRAND_CYAN_LIGHT = 0xFF6AC8DF.toInt()
+    private const val COLOR_SUCCESS_GREEN = 0xFF5DE0BC.toInt()
+    private const val COLOR_PILL_DARK = 0x660E1218
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val mainHandler = Handler(Looper.getMainLooper())
   private val delivered = AtomicBoolean(false)
   private var cameraExecutor: ExecutorService? = null
   private var camera: Camera? = null
+  private var cameraStartRequested = false
   private var torchEnabled = false
 
   private lateinit var previewView: PreviewView
   private lateinit var statusLabel: TextView
   private lateinit var torchButton: TextView
+  private lateinit var settingsButton: TextView
+  private var overlayView: ScannerOverlayView? = null
+  private var multiTouchInProgress = false
 
   private val requestCameraPermission = registerForActivityResult(
     ActivityResultContracts.RequestPermission(),
   ) { granted ->
     if (granted) {
+      settingsButton.visibility = View.GONE
       startCameraPreview()
     } else {
       statusLabel.text = "未获得相机权限，可点击下方从相册选择二维码截图导入"
+      settingsButton.visibility = View.VISIBLE
     }
   }
 
@@ -89,6 +113,20 @@ class QrScannerActivity : AppCompatActivity() {
       WindowManager.LayoutParams.FLAG_SECURE,
     )
 
+    // Edge-to-Edge 系统栏适配：透明系统栏 + 深色背景浅色图标
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    @Suppress("DEPRECATION")
+    window.statusBarColor = Color.TRANSPARENT
+    @Suppress("DEPRECATION")
+    window.navigationBarColor = Color.TRANSPARENT
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+    }
+
     cameraExecutor = Executors.newSingleThreadExecutor()
     setContentView(buildScannerLayout())
 
@@ -96,6 +134,18 @@ class QrScannerActivity : AppCompatActivity() {
       startCameraPreview()
     } else {
       requestCameraPermission.launch(Manifest.permission.CAMERA)
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (!::settingsButton.isInitialized) return
+    // 从系统设置授权返回时不会触发权限请求回调，这里重新检查权限
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      settingsButton.visibility = View.GONE
+      if (camera == null) startCameraPreview()
+    } else {
+      settingsButton.visibility = View.VISIBLE
     }
   }
 
@@ -109,15 +159,23 @@ class QrScannerActivity : AppCompatActivity() {
   private fun dp(value: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
-  private fun makePillBackground(fillColor: Int, strokeColor: Int = Color.TRANSPARENT): GradientDrawable {
-    return GradientDrawable().apply {
+  private fun makePillBackground(fillColor: Int, strokeColor: Int = Color.TRANSPARENT): RippleDrawable {
+    val shape = GradientDrawable().apply {
       shape = GradientDrawable.RECTANGLE
-      cornerRadius = dp(12).toFloat()
+      cornerRadius = dp(24).toFloat()
       setColor(fillColor)
       if (strokeColor != Color.TRANSPARENT) {
         setStroke(dp(1), strokeColor)
       }
     }
+    return RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, shape)
+  }
+
+  private fun styleCapsuleButton(view: TextView) {
+    view.minHeight = dp(48)
+    view.gravity = Gravity.CENTER
+    view.setPadding(dp(18), 0, dp(18), 0)
+    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
   }
 
   private fun buildScannerLayout(): View {
@@ -140,6 +198,7 @@ class QrScannerActivity : AppCompatActivity() {
         FrameLayout.LayoutParams.MATCH_PARENT,
       )
     }
+    overlayView = overlay
     root.addView(overlay)
 
     // 顶部操作栏（关闭 / 标题 / 手电筒）
@@ -156,10 +215,10 @@ class QrScannerActivity : AppCompatActivity() {
 
     val closeBtn = TextView(this).apply {
       text = "关闭"
+      contentDescription = "关闭扫码"
       setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-      background = makePillBackground(0x66000000)
-      setPadding(dp(14), dp(9), dp(14), dp(9))
+      background = makePillBackground(COLOR_PILL_DARK)
+      styleCapsuleButton(this)
       setOnClickListener {
         setResult(Activity.RESULT_CANCELED)
         finish()
@@ -176,10 +235,10 @@ class QrScannerActivity : AppCompatActivity() {
 
     torchButton = TextView(this).apply {
       text = "手电筒"
+      contentDescription = "切换手电筒"
       setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-      background = makePillBackground(0x66000000)
-      setPadding(dp(14), dp(9), dp(14), dp(9))
+      background = makePillBackground(COLOR_PILL_DARK)
+      styleCapsuleButton(this)
       visibility = View.INVISIBLE
       setOnClickListener {
         val cam = camera ?: return@setOnClickListener
@@ -187,7 +246,8 @@ class QrScannerActivity : AppCompatActivity() {
           torchEnabled = !torchEnabled
           cam.cameraControl.enableTorch(torchEnabled)
           text = if (torchEnabled) "关灯" else "手电筒"
-          background = makePillBackground(if (torchEnabled) 0xCC1E5D88.toInt() else 0x66000000)
+          setTextColor(if (torchEnabled) 0xFF0E1218.toInt() else Color.WHITE)
+          background = makePillBackground(if (torchEnabled) COLOR_BRAND_CYAN else COLOR_PILL_DARK)
         }
       }
     }
@@ -219,18 +279,70 @@ class QrScannerActivity : AppCompatActivity() {
 
     val galleryBtn = TextView(this).apply {
       text = "从相册选择二维码图片"
+      contentDescription = "从相册选择二维码图片"
       setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
       gravity = Gravity.CENTER
-      background = makePillBackground(0xCC1B4D6E.toInt(), 0x55FFFFFF)
-      setPadding(dp(22), dp(12), dp(22), dp(12))
+      background = makePillBackground(0xCC195B7B.toInt(), COLOR_BRAND_CYAN_LIGHT)
+      styleCapsuleButton(this)
+      minWidth = dp(220)
       setOnClickListener {
         pickImageLauncher.launch(arrayOf("image/*"))
       }
     }
 
+    settingsButton = TextView(this).apply {
+      text = "前往系统设置"
+      contentDescription = "前往系统设置开启相机权限"
+      setTextColor(Color.WHITE)
+      gravity = Gravity.CENTER
+      background = makePillBackground(0x990E1218.toInt(), 0x99FFFFFF.toInt())
+      styleCapsuleButton(this)
+      minWidth = dp(220)
+      visibility = View.GONE
+      layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        topMargin = dp(12)
+      }
+      setOnClickListener {
+        startActivity(
+          Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+          ),
+        )
+      }
+    }
+
+    // 预览手势：双指缩放 + 点按对焦测光
+    val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      override fun onScale(detector: ScaleGestureDetector): Boolean {
+        val cam = camera ?: return false
+        val zoomState = cam.cameraInfo.zoomState.value ?: return false
+        val targetRatio = (zoomState.zoomRatio * detector.scaleFactor)
+          .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+        cam.cameraControl.setZoomRatio(targetRatio)
+        return true
+      }
+    })
+    previewView.setOnTouchListener { _, event ->
+      scaleDetector.onTouchEvent(event)
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> multiTouchInProgress = false
+        MotionEvent.ACTION_POINTER_DOWN -> multiTouchInProgress = true
+        MotionEvent.ACTION_UP -> {
+          if (!multiTouchInProgress && !scaleDetector.isInProgress) {
+            focusAt(event.x, event.y)
+          }
+        }
+      }
+      true
+    }
+
     bottomBar.addView(statusLabel)
     bottomBar.addView(galleryBtn)
+    bottomBar.addView(settingsButton)
     root.addView(bottomBar)
 
     ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
@@ -243,7 +355,19 @@ class QrScannerActivity : AppCompatActivity() {
     return root
   }
 
+  private fun focusAt(x: Float, y: Float) {
+    val cam = camera ?: return
+    val point = previewView.meteringPointFactory.createPoint(x, y)
+    val action = FocusMeteringAction.Builder(
+      point,
+      FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+    ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+    cam.cameraControl.startFocusAndMetering(action)
+  }
+
   private fun startCameraPreview() {
+    if (cameraStartRequested) return
+    cameraStartRequested = true
     val providerFuture = ProcessCameraProvider.getInstance(this)
     providerFuture.addListener(
       {
@@ -267,6 +391,7 @@ class QrScannerActivity : AppCompatActivity() {
           camera = bound
           torchButton.visibility = if (bound.cameraInfo.hasFlashUnit()) View.VISIBLE else View.INVISIBLE
         } catch (err: Exception) {
+          cameraStartRequested = false
           statusLabel.text = "无法打开相机，请点击下方从相册选择二维码图片"
         }
       },
@@ -329,33 +454,64 @@ class QrScannerActivity : AppCompatActivity() {
   private fun deliverResult(qrText: String) {
     if (!delivered.compareAndSet(false, true)) return
     runOnUiThread {
-      val data = Intent().putExtra(EXTRA_QR_TEXT, qrText)
-      setResult(Activity.RESULT_OK, data)
-      finish()
+      if (isFinishing || isDestroyed) return@runOnUiThread
+      // 识别成功瞬态反馈（Peak-End Rule）：取景框四角闪成功绿 + 轻触觉确认 + 120ms 定格
+      overlayView?.showSuccess()
+      statusLabel.text = "识别成功"
+      val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        HapticFeedbackConstants.CONFIRM
+      } else {
+        HapticFeedbackConstants.KEYBOARD_TAP
+      }
+      window.decorView.performHapticFeedback(effect)
+      mainHandler.postDelayed({
+        if (isFinishing || isDestroyed) return@postDelayed
+        val data = Intent().putExtra(EXTRA_QR_TEXT, qrText)
+        setResult(Activity.RESULT_OK, data)
+        finish()
+      }, 120L)
     }
   }
 
   /** 半透明暗角 + 四角取景框引导层 */
   private class ScannerOverlayView(context: Context) : View(context) {
+    // 全部尺寸按设备密度换算，避免高分屏取景框过小、描边过细
+    private val density = resources.displayMetrics.density
     private val scrimPaint = Paint().apply {
-      color = 0x88000000.toInt()
+      color = 0x990E1218.toInt()
       style = Paint.Style.FILL
     }
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = 0x66FFFFFF
       style = Paint.Style.STROKE
-      strokeWidth = 2f
+      strokeWidth = 1.5f * density
     }
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = 0xFF56B4E9.toInt()
+      color = COLOR_BRAND_CYAN
       style = Paint.Style.STROKE
-      strokeWidth = 8f
+      strokeWidth = 4f * density
       strokeCap = Paint.Cap.ROUND
+    }
+    private val successFillPaint = Paint().apply {
+      color = 0x225DE0BC
+      style = Paint.Style.FILL
+    }
+    private var success = false
+
+    fun showSuccess() {
+      success = true
+      cornerPaint.color = COLOR_SUCCESS_GREEN
+      cornerPaint.strokeWidth = 5f * density
+      framePaint.color = 0xAA5DE0BC.toInt()
+      framePaint.strokeWidth = 2f * density
+      invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
       super.onDraw(canvas)
-      val size = (minOf(width, height) * 0.66f).coerceIn(320f, 760f)
+      val minPx = 220f * density
+      val maxPx = 300f * density
+      val size = (minOf(width, height) * 0.66f).coerceIn(minPx, maxPx)
       val left = (width - size) / 2f
       val top = (height - size) / 2f - height * 0.04f
       val right = left + size
@@ -369,6 +525,9 @@ class QrScannerActivity : AppCompatActivity() {
 
       // 取景框细线
       val rect = RectF(left, top, right, bottom)
+      if (success) {
+        canvas.drawRect(rect, successFillPaint)
+      }
       canvas.drawRect(rect, framePaint)
 
       // 四角高亮折线

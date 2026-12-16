@@ -164,6 +164,7 @@ function generateCoolNeutralRamp(): Ramp {
     ['850', 14.5, 22],
     ['900', 11.5, 24],
     ['950', 7.5, 28],
+    ['975', 5.8, 30],
   ];
   const ramp: Ramp = {};
   for (const [key, l, s] of stops) {
@@ -206,6 +207,7 @@ const primitives = {
     xl: 20,
     '2xl': 24,
     '3xl': 30,
+    '4xl': 32,
   },
   fontWeight: {
     regular: '400' as const,
@@ -221,6 +223,7 @@ const primitives = {
     '2': 8,
     '3': 12,
     '4': 16,
+    '5': 20,
     '6': 24,
     '8': 32,
     '12': 48,
@@ -265,12 +268,20 @@ const semanticLight = {
   background: primitives.color.neutral['50'],
   surface: primitives.color.white,
   surfaceRaised: primitives.color.white,
+  surfaceNested: primitives.color.neutral['50'],
   surfaceSunken: primitives.color.neutral['100'],
   text: primitives.color.neutral['950'],
   textSecondary: primitives.color.neutral['700'],
   textMuted: primitives.color.neutral['600'],
   border: primitives.color.neutral['200'],
+  borderSubtle: primitives.color.neutral['200'],
   borderStrong: primitives.color.neutral['300'],
+  surfacePressed: primitives.color.neutral['100'],
+  ripple: 'rgba(25, 91, 123, 0.12)',
+  dangerRipple: 'rgba(173, 32, 42, 0.14)',
+  scrim: 'rgba(14, 18, 24, 0.56)',
+  switchThumb: primitives.color.white,
+  focusRingBg: primitives.color.primary['50'],
   action: primitives.color.primary['600'],
   actionPressed: primitives.color.primary['700'],
   actionText: primitives.color.white,
@@ -283,6 +294,7 @@ const semanticLight = {
   warningSubtle: primitives.color.warning['100'],
   warningSubtleText: primitives.color.warning['900'],
   danger: primitives.color.danger['600'],
+  dangerPressed: primitives.color.danger['700'],
   dangerText: primitives.color.white,
   dangerSubtle: primitives.color.danger['100'],
   dangerSubtleText: primitives.color.danger['900'],
@@ -290,22 +302,33 @@ const semanticLight = {
   infoSubtle: primitives.color.info['100'],
   infoSubtleText: primitives.color.info['900'],
   focusRing: primitives.color.primary['500'],
+  syntaxLetter: primitives.color.neutral['950'],
+  syntaxDigit: primitives.color.info['700'],
+  syntaxSymbol: primitives.color.warning['700'],
   tabBarBg: primitives.color.white,
   tabActive: primitives.color.primary['600'],
   tabInactive: primitives.color.neutral['600'],
 };
 
 const semanticDark = {
-  // 深色表面严格按 surface-0 < surface-1 < surface-2 提亮，禁用纯黑 #000
+  // 深色表面严格按 surfaceSunken < background < surface < surfaceRaised < surfaceNested 逐级提亮，禁用纯黑 #000
   background: primitives.color.neutral['950'],
   surface: primitives.color.neutral['900'],
   surfaceRaised: primitives.color.neutral['850'],
-  surfaceSunken: primitives.color.neutral['800'],
+  surfaceNested: primitives.color.neutral['800'],
+  surfaceSunken: primitives.color.neutral['975'],
   text: primitives.color.neutral['50'],
-  textSecondary: primitives.color.neutral['200'],
-  textMuted: primitives.color.neutral['300'],
+  textSecondary: primitives.color.neutral['300'],
+  textMuted: primitives.color.neutral['400'],
   border: primitives.color.neutral['800'],
+  borderSubtle: primitives.color.neutral['800'],
   borderStrong: primitives.color.neutral['700'],
+  surfacePressed: primitives.color.neutral['850'],
+  ripple: 'rgba(106, 200, 223, 0.16)',
+  dangerRipple: 'rgba(235, 130, 160, 0.18)',
+  scrim: 'rgba(14, 18, 24, 0.56)',
+  switchThumb: primitives.color.neutral['100'],
+  focusRingBg: primitives.color.primary['950'],
   action: primitives.color.primary['400'],
   actionPressed: primitives.color.primary['300'],
   actionText: primitives.color.neutral['950'],
@@ -318,6 +341,7 @@ const semanticDark = {
   warningSubtle: primitives.color.warning['950'],
   warningSubtleText: primitives.color.warning['200'],
   danger: primitives.color.danger['300'],
+  dangerPressed: primitives.color.danger['200'],
   dangerText: primitives.color.neutral['950'],
   dangerSubtle: primitives.color.danger['950'],
   dangerSubtleText: primitives.color.danger['200'],
@@ -325,10 +349,32 @@ const semanticDark = {
   infoSubtle: primitives.color.info['950'],
   infoSubtleText: primitives.color.info['200'],
   focusRing: primitives.color.primary['300'],
+  syntaxLetter: primitives.color.neutral['50'],
+  syntaxDigit: primitives.color.primary['300'],
+  syntaxSymbol: primitives.color.warning['300'],
   tabBarBg: primitives.color.neutral['900'],
   tabActive: primitives.color.primary['300'],
   tabInactive: primitives.color.neutral['300'],
 };
+
+/** 条目确定性柔和头像色板：按标题/域名哈希映射，深浅色独立配对并通过 ≥4.5:1 对比度校验 */
+const avatarPaletteLight = [
+  { name: 'cyan', bg: '#e6f6fb', fg: '#0b4a5e' },
+  { name: 'green', bg: '#e6faf5', fg: '#0c5024' },
+  { name: 'indigo', bg: '#eceeff', fg: '#26337a' },
+  { name: 'amber', bg: '#fff5de', fg: '#6b3a05' },
+  { name: 'coral', bg: '#fdecef', fg: '#7c2030' },
+  { name: 'graphite', bg: '#eef1f5', fg: '#2a333f' },
+];
+
+const avatarPaletteDark = [
+  { name: 'cyan', bg: '#0b3c4d', fg: '#a9e4ef' },
+  { name: 'green', bg: '#0a3b25', fg: '#a1f0dd' },
+  { name: 'indigo', bg: '#1c2350', fg: '#c3ccff' },
+  { name: 'amber', bg: '#40260a', fg: '#fbe1a7' },
+  { name: 'coral', bg: '#43151c', fg: '#f5b6ce' },
+  { name: 'graphite', bg: '#272f3a', fg: '#d5dce6' },
+];
 
 type SemanticPalette = typeof semanticLight;
 
@@ -337,12 +383,16 @@ function checkPairs(mode: 'light' | 'dark', palette: SemanticPalette): Array<{ n
     ['text / background', palette.text, palette.background, 4.5],
     ['text / surface', palette.text, palette.surface, 4.5],
     ['text / surfaceRaised', palette.text, palette.surfaceRaised, 4.5],
+    ['text / surfaceNested', palette.text, palette.surfaceNested, 4.5],
     ['textSecondary / background', palette.textSecondary, palette.background, 4.5],
     ['textSecondary / surface', palette.textSecondary, palette.surface, 4.5],
+    ['textSecondary / surfaceNested', palette.textSecondary, palette.surfaceNested, 4.5],
     ['textMuted / background', palette.textMuted, palette.background, 4.5],
     ['textMuted / surface', palette.textMuted, palette.surface, 4.5],
+    ['textMuted / surfaceNested', palette.textMuted, palette.surfaceNested, 4.5],
     ['textMuted / surfaceSunken', palette.textMuted, palette.surfaceSunken, 4.5],
     ['actionText / action', palette.actionText, palette.action, 4.5],
+    ['actionText / actionPressed', palette.actionText, palette.actionPressed, 4.5],
     ['actionSubtleText / actionSubtle', palette.actionSubtleText, palette.actionSubtle, 4.5],
     ['success / surface', palette.success, palette.surface, 4.5],
     ['successSubtleText / successSubtle', palette.successSubtleText, palette.successSubtle, 4.5],
@@ -350,12 +400,25 @@ function checkPairs(mode: 'light' | 'dark', palette: SemanticPalette): Array<{ n
     ['warningSubtleText / warningSubtle', palette.warningSubtleText, palette.warningSubtle, 4.5],
     ['danger / surface', palette.danger, palette.surface, 4.5],
     ['dangerText / danger', palette.dangerText, palette.danger, 4.5],
+    ['dangerText / dangerPressed', palette.dangerText, palette.dangerPressed, 4.5],
     ['dangerSubtleText / dangerSubtle', palette.dangerSubtleText, palette.dangerSubtle, 4.5],
     ['info / surface', palette.info, palette.surface, 4.5],
     ['infoSubtleText / infoSubtle', palette.infoSubtleText, palette.infoSubtle, 4.5],
+    ['text / surfacePressed', palette.text, palette.surfacePressed, 4.5],
+    ['textSecondary / surfacePressed', palette.textSecondary, palette.surfacePressed, 4.5],
+    ['syntaxLetter / surface', palette.syntaxLetter, palette.surface, 4.5],
+    ['syntaxLetter / surfaceSunken', palette.syntaxLetter, palette.surfaceSunken, 4.5],
+    ['syntaxDigit / surface', palette.syntaxDigit, palette.surface, 4.5],
+    ['syntaxDigit / surfaceSunken', palette.syntaxDigit, palette.surfaceSunken, 4.5],
+    ['syntaxSymbol / surface', palette.syntaxSymbol, palette.surface, 4.5],
+    ['syntaxSymbol / surfaceSunken', palette.syntaxSymbol, palette.surfaceSunken, 4.5],
     ['tabActive / tabBarBg', palette.tabActive, palette.tabBarBg, 4.5],
     ['tabInactive / tabBarBg', palette.tabInactive, palette.tabBarBg, 4.5],
   ];
+  const avatarSwatches = mode === 'light' ? avatarPaletteLight : avatarPaletteDark;
+  for (const swatch of avatarSwatches) {
+    pairs.push([`avatar ${swatch.name} fg / bg`, swatch.fg, swatch.bg, 4.5]);
+  }
   return pairs.map(([name, fg, bg, minRatio]) => {
     const ratio = Number(contrastRatio(fg, bg).toFixed(2));
     return { name: `[${mode}] ${name}`, ratio, pass: ratio >= minRatio };
@@ -391,6 +454,10 @@ const designTokensDoc = {
     light: semanticLight,
     dark: semanticDark,
   },
+  avatarPalette: {
+    light: avatarPaletteLight,
+    dark: avatarPaletteDark,
+  },
 };
 
 writeFileSync(resolve(rootDir, 'design-tokens.json'), `${JSON.stringify(designTokensDoc, null, 2)}\n`, 'utf8');
@@ -405,6 +472,16 @@ export const primitiveTokens = ${JSON.stringify(primitives, null, 2)} as const;
 export const lightColors = ${JSON.stringify(semanticLight, null, 2)} as const;
 
 export const darkColors = ${JSON.stringify(semanticDark, null, 2)} as const;
+
+export const avatarPaletteLight = ${JSON.stringify(avatarPaletteLight, null, 2)} as const;
+
+export const avatarPaletteDark = ${JSON.stringify(avatarPaletteDark, null, 2)} as const;
+
+export type AvatarSwatch = {
+  readonly name: string;
+  readonly bg: string;
+  readonly fg: string;
+};
 
 export type ThemeColors = {
   readonly [K in keyof typeof lightColors]: string;

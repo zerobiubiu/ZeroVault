@@ -81,6 +81,60 @@ export const DEFAULT_PASSPHRASE_OPTIONS: PassphraseGeneratorOptions = {
   includeNumber: true,
 };
 
+export type GeneratorMode = 'password' | 'passphrase' | 'pin';
+
+/** 仅持久化非敏感生成偏好，绝不保存任何生成历史密码 */
+export interface GeneratorPreferences {
+  readonly mode: GeneratorMode;
+  readonly password: PasswordGeneratorOptions;
+  readonly passphrase: PassphraseGeneratorOptions;
+  readonly pinLength: number;
+}
+
+export const DEFAULT_GENERATOR_PREFERENCES: GeneratorPreferences = {
+  mode: 'password',
+  password: DEFAULT_PASSWORD_OPTIONS,
+  passphrase: DEFAULT_PASSPHRASE_OPTIONS,
+  pinLength: 6,
+};
+
+/** 场景快捷预设（密码模式） */
+export const PASSWORD_PRESETS: ReadonlyArray<{
+  readonly key: string;
+  readonly label: string;
+  readonly options: PasswordGeneratorOptions;
+}> = [
+  {
+    key: 'default',
+    label: '默认强随机 20位',
+    options: DEFAULT_PASSWORD_OPTIONS,
+  },
+  {
+    key: 'compat',
+    label: '兼容无符号 16位',
+    options: { ...DEFAULT_PASSWORD_OPTIONS, length: 16, symbols: false },
+  },
+  {
+    key: 'max',
+    label: '超强 32位',
+    options: { ...DEFAULT_PASSWORD_OPTIONS, length: 32 },
+  },
+];
+
+/** 判断还能否关闭指定字符集（至少保留一种字符类型） */
+export function canDisableCharset(
+  options: PasswordGeneratorOptions,
+  key: 'uppercase' | 'lowercase' | 'digits' | 'symbols',
+): boolean {
+  const enabled = [
+    options.uppercase,
+    options.lowercase,
+    options.digits,
+    options.symbols,
+  ].filter(Boolean).length;
+  return !(options[key] && enabled <= 1);
+}
+
 /** 批量随机字节池，降低同步跨桥 randomBytes 调用频次并保证用后立即擦除 */
 class RandomPool {
   private buf: Uint8Array = new Uint8Array(0);

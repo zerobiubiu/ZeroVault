@@ -1,6 +1,6 @@
 {
   "name": "zerovault",
-  "version": "0.3.1",
+  "version": "0.7.0",
   "license": "MIT",
   "private": true,
   "description": "ZeroVault — 基于 KDBX 的商业级 Android 密码管理器（React Native + Kotlin 原生安全模块）",
@@ -34,7 +34,8 @@
     "pako": "3.0.3",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-safe-area-context": "5.11.1"
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-svg": "15.16.2"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

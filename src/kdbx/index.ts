@@ -31,3 +31,4 @@ export {
 export { createVault, loadVault, loadVaultWithEmptyPasswordProbe } from './vault';
 export { decodeUtf8, encodeUtf8, fromBase64, fromHex, toBase64, toHex, wipeBytes } from './binary';
 export { parseSafeXml } from './xml';
+export * from './importers';

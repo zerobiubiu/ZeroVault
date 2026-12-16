@@ -24,6 +24,7 @@ pnpm-lock.yaml
 
 # Android / Gradle 构建产物
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/app/.cxx/

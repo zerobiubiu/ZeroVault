@@ -30,7 +30,8 @@ export const primitiveTokens = {
       "800": "#252c37",
       "850": "#1d232d",
       "900": "#161c24",
-      "950": "#0e1218"
+      "950": "#0e1218",
+      "975": "#0a0e13"
     },
     "success": {
       "50": "#f2fefb",
@@ -93,7 +94,8 @@ export const primitiveTokens = {
     "lg": 18,
     "xl": 20,
     "2xl": 24,
-    "3xl": 30
+    "3xl": 30,
+    "4xl": 32
   },
   "fontWeight": {
     "regular": "400",
@@ -109,6 +111,7 @@ export const primitiveTokens = {
     "2": 8,
     "3": 12,
     "4": 16,
+    "5": 20,
     "6": 24,
     "8": 32,
     "12": 48,
@@ -153,12 +156,20 @@ export const lightColors = {
   "background": "#f9fafb",
   "surface": "#ffffff",
   "surfaceRaised": "#ffffff",
+  "surfaceNested": "#f9fafb",
   "surfaceSunken": "#f1f3f6",
   "text": "#0e1218",
   "textSecondary": "#394351",
   "textMuted": "#505c6d",
   "border": "#e1e5ea",
+  "borderSubtle": "#e1e5ea",
   "borderStrong": "#c7cdd6",
+  "surfacePressed": "#f1f3f6",
+  "ripple": "rgba(25, 91, 123, 0.12)",
+  "dangerRipple": "rgba(173, 32, 42, 0.14)",
+  "scrim": "rgba(14, 18, 24, 0.56)",
+  "switchThumb": "#ffffff",
+  "focusRingBg": "#f5fcfe",
   "action": "#195b7b",
   "actionPressed": "#15486c",
   "actionText": "#ffffff",
@@ -171,6 +182,7 @@ export const lightColors = {
   "warningSubtle": "#fef9eb",
   "warningSubtleText": "#621f04",
   "danger": "#ad202a",
+  "dangerPressed": "#921920",
   "dangerText": "#ffffff",
   "dangerSubtle": "#fdedf3",
   "dangerSubtleText": "#590d10",
@@ -178,6 +190,9 @@ export const lightColors = {
   "infoSubtle": "#edf8fc",
   "infoSubtleText": "#0f2257",
   "focusRing": "#1d6f8a",
+  "syntaxLetter": "#0e1218",
+  "syntaxDigit": "#193f80",
+  "syntaxSymbol": "#933f06",
   "tabBarBg": "#ffffff",
   "tabActive": "#195b7b",
   "tabInactive": "#505c6d"
@@ -187,12 +202,20 @@ export const darkColors = {
   "background": "#0e1218",
   "surface": "#161c24",
   "surfaceRaised": "#1d232d",
-  "surfaceSunken": "#252c37",
+  "surfaceNested": "#252c37",
+  "surfaceSunken": "#0a0e13",
   "text": "#f9fafb",
-  "textSecondary": "#e1e5ea",
-  "textMuted": "#c7cdd6",
+  "textSecondary": "#c7cdd6",
+  "textMuted": "#96a1b0",
   "border": "#252c37",
+  "borderSubtle": "#252c37",
   "borderStrong": "#394351",
+  "surfacePressed": "#1d232d",
+  "ripple": "rgba(106, 200, 223, 0.16)",
+  "dangerRipple": "rgba(235, 130, 160, 0.18)",
+  "scrim": "rgba(14, 18, 24, 0.56)",
+  "switchThumb": "#f1f3f6",
+  "focusRingBg": "#081931",
   "action": "#31a6c7",
   "actionPressed": "#6ac8df",
   "actionText": "#0e1218",
@@ -205,6 +228,7 @@ export const darkColors = {
   "warningSubtle": "#3d1303",
   "warningSubtleText": "#fbe1a7",
   "danger": "#eb82a0",
+  "dangerPressed": "#f5b6ce",
   "dangerText": "#0e1218",
   "dangerSubtle": "#380709",
   "dangerSubtleText": "#f5b6ce",
@@ -212,10 +236,85 @@ export const darkColors = {
   "infoSubtle": "#091537",
   "infoSubtleText": "#b1dbf2",
   "focusRing": "#6ac8df",
+  "syntaxLetter": "#f9fafb",
+  "syntaxDigit": "#6ac8df",
+  "syntaxSymbol": "#f8c162",
   "tabBarBg": "#161c24",
   "tabActive": "#6ac8df",
   "tabInactive": "#c7cdd6"
 } as const;
+
+export const avatarPaletteLight = [
+  {
+    "name": "cyan",
+    "bg": "#e6f6fb",
+    "fg": "#0b4a5e"
+  },
+  {
+    "name": "green",
+    "bg": "#e6faf5",
+    "fg": "#0c5024"
+  },
+  {
+    "name": "indigo",
+    "bg": "#eceeff",
+    "fg": "#26337a"
+  },
+  {
+    "name": "amber",
+    "bg": "#fff5de",
+    "fg": "#6b3a05"
+  },
+  {
+    "name": "coral",
+    "bg": "#fdecef",
+    "fg": "#7c2030"
+  },
+  {
+    "name": "graphite",
+    "bg": "#eef1f5",
+    "fg": "#2a333f"
+  }
+] as const;
+
+export const avatarPaletteDark = [
+  {
+    "name": "cyan",
+    "bg": "#0b3c4d",
+    "fg": "#a9e4ef"
+  },
+  {
+    "name": "green",
+    "bg": "#0a3b25",
+    "fg": "#a1f0dd"
+  },
+  {
+    "name": "indigo",
+    "bg": "#1c2350",
+    "fg": "#c3ccff"
+  },
+  {
+    "name": "amber",
+    "bg": "#40260a",
+    "fg": "#fbe1a7"
+  },
+  {
+    "name": "coral",
+    "bg": "#43151c",
+    "fg": "#f5b6ce"
+  },
+  {
+    "name": "graphite",
+    "bg": "#272f3a",
+    "fg": "#d5dce6"
+  }
+] as const;
+
+export type AvatarSwatch = {
+  readonly name: string;
+  readonly bg: string;
+  readonly fg: string;
+};
 
 export type ThemeColors = {
   readonly [K in keyof typeof lightColors]: string;

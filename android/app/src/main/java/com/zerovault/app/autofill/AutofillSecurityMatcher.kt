@@ -136,6 +136,17 @@ object AutofillSecurityMatcher {
     ),
   )
 
+  /** 运行时可配置的额外受信任浏览器包名集合（不在内置签名白名单但系统已安装时可启用） */
+  private val customTrustedBrowsers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  fun setCustomTrustedBrowsers(packages: Collection<String>) {
+    customTrustedBrowsers.clear()
+    for (pkg in packages) {
+      val normalized = pkg.trim().lowercase()
+      if (normalized.isNotEmpty()) customTrustedBrowsers.add(normalized)
+    }
+  }
+
   fun normalizeHost(raw: String?): String? {
     val clean = raw?.trim()?.lowercase()?.trimEnd('.') ?: return null
     if (clean.isEmpty() || clean.length > 253) return null
@@ -221,7 +232,26 @@ object AutofillSecurityMatcher {
     targetWebDomain: String?,
     targetWebScheme: String? = null,
   ): Int {
-    val parsed = parseEntryUrl(entry.url) ?: return 0
+    var best = 0
+    val urls = listOf(entry.url) + entry.additionalUrls
+    for (rawUrl in urls) {
+      if (rawUrl.isBlank()) continue
+      val score = matchSingleUrlScore(rawUrl, targetPackage, targetWebDomain, targetWebScheme)
+      if (score > best) {
+        best = score
+        if (best == 2) return 2
+      }
+    }
+    return best
+  }
+
+  private fun matchSingleUrlScore(
+    rawUrl: String,
+    targetPackage: String?,
+    targetWebDomain: String?,
+    targetWebScheme: String?,
+  ): Int {
+    val parsed = parseEntryUrl(rawUrl) ?: return 0
 
     // 1. Web 域名匹配（仅当可信浏览器提供合法 webDomain）
     val targetHost = normalizeHost(targetWebDomain)
@@ -261,9 +291,19 @@ object AutofillSecurityMatcher {
    */
   fun isTrustedBrowser(context: Context, packageName: String?): Boolean {
     if (packageName.isNullOrBlank()) return false
-    val allowedDigests = TRUSTED_BROWSER_SIGNATURES[packageName] ?: return false
-    val installedDigests = getPackageCertSha256HexSet(context, packageName)
-    return installedDigests.any { it in allowedDigests }
+    val allowedDigests = TRUSTED_BROWSER_SIGNATURES[packageName]
+    if (allowedDigests != null) {
+      val installedDigests = getPackageCertSha256HexSet(context, packageName)
+      return installedDigests.any { it in allowedDigests }
+    }
+    val normalized = packageName.trim().lowercase()
+    if (normalized !in customTrustedBrowsers) return false
+    return try {
+      context.packageManager.getPackageInfo(packageName, 0)
+      true
+    } catch (_: Exception) {
+      false
+    }
   }
 
   @Suppress("DEPRECATION")

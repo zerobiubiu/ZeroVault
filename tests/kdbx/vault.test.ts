@@ -373,4 +373,86 @@ describe('KDBX 3.1 / 4.x 核心引擎端到端读写与完整性', () => {
     expect(recovered.lastUnlockTiming?.kdfCacheHit).toBe(false);
     expect(recovered.readField(e.id, 'Password')).toBe('secret-value');
   });
+
+  it('永久删除自动写入 <DeletedObjects> 墓碑，多端合并不会复活已删条目并可双向传播删除', async () => {
+    const origin = createVault({ password: 'tomb-pass' }, FAST_KDBX4, crypto);
+    const keepEntry = origin.upsertEntry({ title: '保留项', username: 'u0', password: 'p0', url: 'https://keep.test' });
+    const delByLocal = origin.upsertEntry({ title: '本地删除项', username: 'u1', password: 'p1', url: 'https://del1.test' });
+    const delByRemote = origin.upsertEntry({ title: '远端删除项', username: 'u2', password: 'p2', url: 'https://del2.test' });
+    const baseBytes = await origin.serialize();
+
+    const local = await loadVault(baseBytes, { password: 'tomb-pass' }, crypto);
+    const remote = await loadVault(baseBytes, { password: 'tomb-pass' }, crypto);
+
+    local.deleteEntry(delByLocal.id, { permanent: true });
+    remote.deleteEntry(delByRemote.id, { permanent: true });
+    remote.upsertEntry({ id: keepEntry.id, title: '保留项', username: 'u0-new', url: 'https://keep.test' });
+
+    const report = local.mergeWith(remote);
+    expect(report.deletedEntries).toBe(1);
+    const ids = local.listEntries({ includeRecycled: true }).map((x) => x.id);
+    expect(ids).toContain(keepEntry.id);
+    expect(ids).not.toContain(delByLocal.id);
+    expect(ids).not.toContain(delByRemote.id);
+    expect(local.listDeletedObjects?.().map((d) => d.uuid)).toEqual(
+      expect.arrayContaining([delByLocal.id, delByRemote.id]),
+    );
+  });
+
+  it('支持 KDBX 3.1 无损升级至 KDBX 4.1（迁移附件并切 Argon2id）、多 URL/REF/TOTP Autofill 导出与克隆清理历史', async () => {
+    const v3 = createVault({ password: 'v3-pass' }, { version: '3.1', aesRounds: 1000 }, crypto);
+    const refSrc = v3.upsertEntry({
+      title: '源凭据',
+      username: 'shared-user',
+      password: 'shared-password',
+      url: 'https://origin.test',
+    });
+    const appEntry = v3.upsertEntry({
+      title: 'GitHub',
+      username: `{REF:U@T:源凭据}`,
+      password: `{REF:P@T:源凭据}`,
+      url: 'https://github.com',
+      customFields: [
+        { key: 'KP2A_URL_1', value: 'androidapp://com.github.android', protected: false },
+        { key: 'TimeOtp-Secret-Base32', value: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', protected: true },
+      ],
+    });
+    const attBytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    const attMeta = v3.addAttachment(appEntry.id, 'recovery.bin', attBytes);
+
+    // 验证 Autofill 单遍导出含多 URL、展开 REF 与标准化 TOTP URI
+    const exportedFill = v3.exportAutofillEntries?.() ?? [];
+    const fillGitHub = exportedFill.find((x) => x.id === appEntry.id)!;
+    expect(fillGitHub.username).toBe('shared-user');
+    expect(fillGitHub.password).toBe('shared-password');
+    expect(fillGitHub.urls).toEqual(['androidapp://com.github.android']);
+    expect(fillGitHub.totpUri).toContain('otpauth://totp/');
+
+    // 验证克隆条目与清理历史
+    v3.upsertEntry({ id: appEntry.id, title: 'GitHub', username: `{REF:U@T:源凭据}`, url: 'https://github.com', notes: 'v2' });
+    expect(v3.getEntry(appEntry.id).history.length).toBe(1);
+    const cloned = v3.cloneEntry!(appEntry.id);
+    expect(cloned.title).toContain('副本');
+    expect(v3.clearHistory!(appEntry.id)).toBe(1);
+    expect(v3.getEntry(appEntry.id).history.length).toBe(0);
+
+    // KDBX 3.1 -> 4.1 无损升级并验证附件与凭据完整解密
+    v3.updateCryptoSettings({
+      targetVersion: '4.1',
+      cipher: 'chacha20',
+      kdf: 'argon2id',
+      kdfIterations: 1,
+      kdfMemoryKiB: 1024,
+      kdfParallelism: 1,
+    });
+    const v4Bytes = await v3.serialize();
+    const reopened = await loadVault(v4Bytes, { password: 'v3-pass' }, crypto);
+    expect(reopened.format.version).toBe('4.1');
+    expect(reopened.format.cipher).toBe('chacha20');
+    expect(reopened.format.kdf).toBe('argon2id');
+    expect(reopened.readField(refSrc.id, 'Password')).toBe('shared-password');
+    const reopenedAtt = reopened.getEntry(appEntry.id).attachments[0]!;
+    expect(reopenedAtt.name).toBe(attMeta.name);
+    expect(Array.from(reopened.readAttachment(appEntry.id, reopenedAtt.id))).toEqual([1, 2, 3, 4, 5, 6]);
+  });
 });

@@ -13,6 +13,8 @@ data class AutofillEntryRecord(
   val username: String,
   val password: String,
   val url: String,
+  val totpUri: String = "",
+  val additionalUrls: List<String> = emptyList(),
 )
 
 data class PendingAutofillSave(
@@ -30,11 +32,14 @@ data class PendingAutofillSave(
  * - 锁库与清空操作同步清除 pendingSave，杜绝明文凭据残留。
  */
 object AutofillSessionStore {
+  private const val PENDING_SAVE_RETENTION_MS = 5 * 60 * 1000L
+
   private val lock = ReentrantReadWriteLock()
   private var activeVaultId: String? = null
   private var entries: List<AutofillEntryRecord> = emptyList()
   private var pendingSave: PendingAutofillSave? = null
   private val unlockListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+  private val pickListeners = java.util.concurrent.CopyOnWriteArraySet<(AutofillEntryRecord) -> Unit>()
 
   fun addUnlockListener(listener: () -> Unit) {
     unlockListeners.add(listener)
@@ -44,10 +49,35 @@ object AutofillSessionStore {
     unlockListeners.remove(listener)
   }
 
+  fun addPickListener(listener: (AutofillEntryRecord) -> Unit) {
+    pickListeners.add(listener)
+  }
+
+  fun removePickListener(listener: (AutofillEntryRecord) -> Unit) {
+    pickListeners.remove(listener)
+  }
+
+  fun deliverPickedEntry(entryId: String): Boolean {
+    val entry: AutofillEntryRecord? = lock.write {
+      if (purgeIfExpiredLocked()) null else entries.firstOrNull { it.id == entryId }
+    }
+    if (entry == null) return false
+    for (listener in pickListeners) {
+      try {
+        listener(entry)
+      } catch (_: Exception) {
+        // 忽略单个监听器异常
+      }
+    }
+    return true
+  }
+
   /** 默认切后台 5 分钟超时自动清空；-1 表示仅手动锁库；0 表示切后台立即清空 */
   private var autoLockTimeoutMs: Long = 300_000L
   private var backgroundedAtElapsedMs: Long? = null
   private var expiresAtElapsedMs: Long? = null
+  private var clipboardClearMs: Long = 30_000L
+  private var copyTotpEnabled: Boolean = true
 
   /** 可替换的单调时钟与后台调度器（供 JVM 单元测试注入） */
   internal var elapsedClock: () -> Long = { SystemClock.elapsedRealtime() }
@@ -73,11 +103,11 @@ object AutofillSessionStore {
     cancelTimerLocked()
     val custom = clearScheduler
     if (custom != null) {
-      custom(delayMs) { clear() }
+      custom(delayMs) { expireAfterTimeout() }
       return
     }
     val handler = mainHandler ?: return
-    val task = Runnable { clear() }
+    val task = Runnable { expireAfterTimeout() }
     pendingClearRunnable = task
     handler.postDelayed(task, delayMs.coerceAtLeast(0L))
   }
@@ -87,22 +117,55 @@ object AutofillSessionStore {
     return nowElapsedMs >= exp
   }
 
+  private fun expireAfterTimeout() {
+    lock.write {
+      clearLocked(preserveRecentPendingSave = true)
+    }
+  }
+
   private fun purgeIfExpiredLocked(): Boolean {
     if (activeVaultId == null) return true
     if (isExpiredLocked(elapsedClock())) {
-      clearLocked()
+      clearLocked(preserveRecentPendingSave = true)
       return true
     }
     return false
   }
 
-  private fun clearLocked() {
+  private fun clearLocked(preserveRecentPendingSave: Boolean = false) {
     cancelTimerLocked()
     activeVaultId = null
     entries = emptyList()
-    pendingSave = null
+    val currentPending = pendingSave
+    pendingSave = if (
+      preserveRecentPendingSave &&
+      currentPending != null &&
+      System.currentTimeMillis() - currentPending.capturedAt in 0..PENDING_SAVE_RETENTION_MS
+    ) {
+      currentPending
+    } else {
+      null
+    }
     backgroundedAtElapsedMs = null
     expiresAtElapsedMs = null
+  }
+
+  fun configurePrefs(clipboardClearAfterMs: Long, copyTotp: Boolean) {
+    lock.write {
+      clipboardClearMs = clipboardClearAfterMs.coerceAtLeast(0L)
+      copyTotpEnabled = copyTotp
+    }
+  }
+
+  fun clipboardClearAfterMs(): Long = lock.read { clipboardClearMs }
+
+  fun isCopyTotpEnabled(): Boolean = lock.read { copyTotpEnabled }
+
+  fun findEntryById(id: String): AutofillEntryRecord? {
+    return lock.write {
+      if (purgeIfExpiredLocked()) return null
+      entries.firstOrNull { it.id == id }
+    }
   }
 
   fun configureAutoLock(timeoutMs: Long) {
@@ -114,12 +177,12 @@ object AutofillSessionStore {
           expiresAtElapsedMs = null
           cancelTimerLocked()
         } else if (timeoutMs == 0L) {
-          clearLocked()
+          clearLocked(preserveRecentPendingSave = true)
         } else {
           val now = elapsedClock()
           val exp = bgAt + timeoutMs
           if (now >= exp) {
-            clearLocked()
+            clearLocked(preserveRecentPendingSave = true)
           } else {
             expiresAtElapsedMs = exp
             scheduleTimerLocked(exp - now)
@@ -140,7 +203,7 @@ object AutofillSessionStore {
           cancelTimerLocked()
         }
         autoLockTimeoutMs == 0L -> {
-          clearLocked()
+          clearLocked(preserveRecentPendingSave = true)
         }
         else -> {
           expiresAtElapsedMs = now + autoLockTimeoutMs
@@ -198,7 +261,9 @@ object AutofillSessionStore {
   fun consumePendingSave(): PendingAutofillSave? = lock.write {
     val current = pendingSave
     pendingSave = null
-    current
+    current?.takeIf {
+      System.currentTimeMillis() - it.capturedAt in 0..PENDING_SAVE_RETENTION_MS
+    }
   }
 
   /**

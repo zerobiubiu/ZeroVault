@@ -11,6 +11,14 @@
 | [架构目录索引](architecture/README.md) | 索引 | 有效 | 架构文档清单、代码入口与依赖地图 |
 | [0001-系统架构与十步规划](architecture/0001-system-architecture.md) | 架构说明 | 有效 | 范围、用例、规则归属、职责划分、依赖边界与变更局部性模拟 |
 
+### 产品与 UI/UX 设计 (`docs/design/`)
+
+| 文档 | 类型 | 状态 | 概览 |
+| --- | --- | --- | --- |
+| [设计方案目录索引](design/README.md) | 索引 | 有效 | UI/UX 演进方案、人机交互审计与关联设计/源码入口 |
+| [0001-现代化整体设计与人机交互优化方案](design/0001-modern-ui-ux-optimization-plan.md) | 设计方案 | 已执行 | 基于 v0.3.1 的 Refactoring UI / Norman / Nielsen 审计、设计系统 2.0、导航栈、全界面重构蓝图与分阶段路线（0.4.0 全量落地） |
+| [0002-UI/UX 深度精修与全功能演进执行方案](design/0002-ui-ux-polish-and-feature-roadmap.md) | 设计方案 | 已执行 | 基于 v0.4.1 审计的 Phase 1（UI/UX 精修）、Phase 2（Autofill/同步/底层释放）与 Phase 3（导入/检索/安全策略）路线（已于 0.7.0 全量落地） |
+
 ### 架构决策 (`docs/decisions/`)
 
 | 文档 | 类型 | 状态 | 概览 |
@@ -36,6 +44,10 @@
 | [0011-0.3.1 2FA 离线二维码导入与多编码解析](changes/0011-2fa-qr-import-and-multi-encoding.md) | 变更记录 | 已执行 | 离线 CameraX+ZXing 扫码/相册识图、Base32/32位Hex/Base64/UTF-8、Google 迁移码与实时预览 |
 | [0012-0.3.1 KDBX 解锁全链路极速优化](changes/0012-kdbx-unlock-performance-neon-native-pipeline-biometric-kdf-cache.md) | 变更记录 | 已执行 | ARMv8 NEON Argon2 持久化线程池、KDBX 4.x 原生解密解压管线、StrongBox 0ms KDF 缓存与单遍摘要扫描 |
 | [0013-0.3.1 零拷贝原生直读缓存与 O(N) 延迟 Autofill 同步](changes/0013-zero-copy-native-kdbx-cache-and-autofill-on-unlock.md) | 变更记录 | 已执行 | 消除 661KB+ 整库 Base64 跨桥往返与纯 JS SHA-256、修复 Autofill O(N²) 同步阻塞并延后首帧后执行 |
+| [0014-0.4.0 现代化 UI/UX 整体重构与原生体验融合](changes/0014-modern-ui-ux-redesign.md) | 变更记录 | 已执行 | 设计系统 2.0（70 组对比度）、矢量图标与基础原语升级、统一路由栈与 48dp 触控、全界面重构、触觉/Autofill/扫码原生融合 |
+| [0015-0.4.0 修复 borderless 波纹导致按钮背景丢失](changes/0015-fix-borderless-ripple-background.md) | 变更记录 | 已执行 | 移除自绘背景 Pressable 的 borderless 波纹，恢复新建 FAB 与筛选胶囊实心背景 |
+| [0016-0.4.1 修复冷启动已有连接消失与重复配置](changes/0016-fix-cold-start-profiles-and-native-prefs-bridge.md) | 变更记录 | 已执行 | 修正原生偏好桥参数签名与初始化顺序，冷启动保留既有 WebDAV / 本地连接 |
+| [0017-0.7.0 UI/UX 深度精修、自动填充与同步闭环及全功能扩展](changes/0017-ui-ux-polish-autofill-sync-and-feature-expansion.md) | 变更记录 | 已执行 | 全量落地设计方案 0002 三阶段：设计系统 2.1 与全端精修、Autofill/墓碑同步闭环、数据导入/批量管理/内存附件预览/熄屏即锁/国际化 |
 
 ### 问题排查 (`docs/troubleshooting/`)
 
@@ -58,7 +70,7 @@
 
 ## 文档规范
 
-1. **存放与命名**：全部项目文档统一归档于 `docs/` 下对应类型子目录（`architecture/`、`decisions/`、`changes/`、`troubleshooting/`），不混放业务代码。
+1. **存放与命名**：全部项目文档统一归档于 `docs/` 下对应类型子目录（`architecture/`、`design/`、`decisions/`、`changes/`、`troubleshooting/`），不混放业务代码。
 2. **局部编号**：每个分类子目录内独立从 `0001-` 递增编号；持续维护的现状文档与目录索引使用固定文件名（如 `README.md`）。
 3. **元数据**：编号文档头部必须声明 `状态`、`影响范围`、`前置文档`、`替代文档`、`生效版本`。
 4. **状态枚举**：`已执行`（定稿，不可修改）/ `有效`（持续维护的现状文档）/ `待执行` / `参考` / `已过期` / `已废弃`。

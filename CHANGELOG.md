@@ -2,6 +2,46 @@
 
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范，版本号以根 `package.json#version` 为单一事实来源。
 
+## [0.7.0] - 2026-12-16
+
+### 新增与全面升级（全量落地设计方案 0002：Phase 1 / Phase 2 / Phase 3）
+
+- **Phase 1 — 设计系统 2.1 与全端 UI/UX 深度精修**：
+  - **设计令牌 2.1**：修正暗色模式表面层级阶梯（`surfaceSunken < background < surface < surfaceRaised < surfaceNested`）并拉开暗色文本灰阶（`50/300/400`），新增 `surfaceNested`、`dangerPressed`、`dangerRipple`、`switchThumb` 等语义令牌；`bun run tokens` 对比度门禁升级至 80 组深浅色配对（最低 `5.37:1`，全量 ≥ `4.5:1`）。
+  - **6 色确定性头像与导航/原语重构**：默认 `iconId: 0/1` 改为回退 6 色确定性首字母头像；路由压栈改为宿主叠层保留底层主列表与搜索/滚动状态，并支持遵循 Reduce Motion 的轻盈过渡；`BottomSheet` 支持手柄下拉拖动关闭与键盘自适应避让；新增统一宿主安全 `ConfirmSheet`，彻底消除全仓 `Alert.alert`；重构 `SliderRow`（防断触手势锁）、`TotpCard`（共享 250ms 时钟与周期边界 HMAC 计算）与共享 `PasswordGeneratorPanel`（偏好持久化）。
+  - **全量页面与原生 UI 精修**：精修全部 13 个 React Native 业务界面（解决列表筛选溢出、本地库状态文案、详情页密码区独占宽行与备注复制、无障碍与大字缩放等）；升级 Android `QrScannerActivity`（`dp` 单位规范、Edge-to-Edge、点击对焦、双指缩放、`RippleDrawable` 与无权限快捷跳转设置）及 `autofill_suggestion_item.xml` / 盾锁图标。
+- **Phase 2 — 自动填充闭环、同步防丢失与底层能力全面释放**：
+  - **Android 自动填充闭环**：`AndroidManifest.xml` 补齐 26 款海内外浏览器 `<queries>` 与 `MAIN/LAUNCHER` 查询；支持多 URL（`KP2A_URL*` / `URL_*` / `AndroidApp`）、`{REF:...}` 字段引用解析、全格式 TOTP 导出与原生 Steam Guard 5 位码计算、OTP 验证码输入框自动识别与填充、搜索挑选直接回填（可选顺便绑定网址/包名）、锁库状态 `SaveInfo` 与 5 分钟超时防丢失保留、以及自动填充待保存智能匹配已有条目更新或新建。
+  - **KDBX 墓碑同步与安全写回**：KDBX 引擎新增 `<DeletedObjects>` 墓碑记录与双向合并消费；冲突解决页升级为基于共同基准索引与墓碑的真三向 Diff，修复冲突解决后远端哈希刷新与删除撤销按原分组精确恢复；新增本地 SAF 写前 SHA-256 外部变更检测；支持用户级 CA 证书信任（自签名私有 WebDAV/NAS）；修复 `exportVaultBackup` 使用深拷贝避免并发脏写。
+  - **底层能力 UI 释放**：支持编辑已配置密码库来源（地址/账号/密钥文件）、管理并恢复/另存本地 SAF 写前自动备份、编辑当前密码库名称与描述、创建多级子分组与分组备注、主密码与密钥文件绑定/更换/新建 `.keyx`/移除（高危操作前强制验证当前主密码）、加密设置支持 Twofish 与 KDBX 3.1 → 4.1 一键无损升级、支持手动合并外部 `.kdbx`。
+- **Phase 3 — 迁移导入、高效管理、进阶安全与国际化**：
+  - **纯 TS 离线数据导入**：自主实现 Bitwarden JSON、Chrome / Edge CSV、通用 RFC 4180 CSV 与 KeePass 2.x XML（防 XXE）解析器，提供识别预览与一键批量导入。
+  - **系统关联与高效管理**：支持系统文件管理器 `.kdbx` 文件 `ACTION_VIEW` 关联打开；支持条目收藏、克隆、标签筛选、批量多选移动/删除、回收站长按恢复/永久删除、按需备注与非加密自定义字段检索、条目图标选择器、以及已安装 Android 应用选择器（自动生成 `androidapp://`）。
+  - **进阶安全与国际化**：新增熄屏/锁屏立即锁定（`ACTION_SCREEN_OFF`）、只读防误改模式、自定义受信任浏览器包名管理、纯内存安全附件预览（图片/文本位于宿主 `BottomSheet`，零明文落盘且受 `FLAG_SECURE` 保护）、历史版本自定义字段展示及单条删除/清空历史，以及轻量级中英文（`zh-CN` / `en`）界面语言切换。
+
+## [0.4.1] - 2026-12-16
+
+### 修复
+
+- **修复冷启动后已有 WebDAV / 本地密码库连接消失、被迫重新配置并出现重复连接的问题**：`NativeStorageBridge.configureAutofillPrefs` 原先声明为对象参数，而 Kotlin `@ReactMethod` 实际接收两个原始参数，导致冷启动初始化在设置密码库列表前同步抛错，首屏回退到首次引导页；实际 `profiles.json` 从未被删除，重新配置后旧连接连同新连接一起出现在设置中。现统一为 `(clipboardClearMs, copyTotpEnabled)` 独立参数签名，并将 `setProfiles(list)` / 默认库选择移至原生偏好同步之前，确保任何偏好同步异常都不再影响已有连接展示。
+
+## [0.4.0] - 2026-12-16
+
+### 新增与体验重构
+
+- **整体 UI/UX 现代化升级（执行设计文档 0001，覆盖四个阶段）**：
+  - **设计系统 2.0**：设计令牌新增 `borderSubtle`、`surfacePressed`、`ripple`、`scrim`、`focusRingBg`、`syntaxLetter` / `syntaxDigit` / `syntaxSymbol` 密码分色与 6 组深浅色确定性头像色板；`bun run tokens` 对比度门禁由 42 组扩展到 70 组（全部 ≥ 4.5:1，最低 6.11:1）；主题上下文完整透出 `elevation / opacity / lineHeight / zIndex / avatarPalette`；间距补充 `20px`、字号补充 `32px` 大字模式专用号。
+  - **矢量图标与设计原语**：引入 `react-native-svg` 轻量依赖与 49 枚内置语义矢量图标（`Icon`），新增 `PasswordText`（等宽分色）、`EntryAvatar`（KeePass iconId 映射 + 确定性柔和色板 + 过期角标）、`SearchBar`、`FilterChip`、`BottomSheet`（宿主内嵌，严格受 `FLAG_SECURE` 保护）、`SliderRow`（滑块 + 步进双控）、`Snackbar`（撤销 + 倒计时进度条）；升级 `Button` / `SurfaceCard` / `FormField` / `SwitchRow` / `SegmentTabs` / `TotpCard` / `StrengthMeter` / `BrandLogo`，全仓交互热区补齐 48×48dp。
+  - **统一路由栈与返回契约**：`App.tsx` 重构为显式 `routeStack` + 统一 `BackHandler` + 屏幕级 `useBackGuard`；「分组管理」「修改主密码」「加密与安全强度」「加密与解锁性能诊断」「全屏大字密码」「WebDAV 目录浏览器」全部纳入内嵌安全路由，移除原生 `Modal`；条目编辑页实现未保存脏状态离开防呆抽屉。
+  - **高频取密流重构**：解锁页首次三卡片分流 + 沉浸式单库解锁 + 多库快切 BottomSheet + 仅密钥模式无歧义提示；密码库列表新增 SearchBar、树形分组 BottomSheet、显式排序筛选、**2FA 实时验证码视图**、长按快捷动作抽屉、WebDAV 下拉刷新与空搜索「新建名为『query』的条目」闭环；详情页统一整行轻点复制、20 秒明文倒计时可视化、**全屏大字分色模式**、TOTP 平滑进度环与最后 5 秒下一码预览、历史密码默认掩码与变化字段圆点、移入回收站 Undo Snackbar。
+  - **表单减负与配置重构**：编辑页支持 5 类 KDBX 兼容模板、内嵌密码生成器 BottomSheet（确认填入才替换）、2FA 渐进式披露、常用标签联想、快捷到期日、加密自定义字段显示切换与新建态附件内存暂存；生成器页分色预览 + 人话破解时间口径 + 滑块步进双控 + 场景预设 + 最后字符集锁定约束 + 「用此密码新建条目」闭环 + 非敏感偏好持久化；设置页重组为五组并全量人话化，拆分修改主密码 / 加密预设档位 / 性能诊断三个二级页；冲突页新增内存只读条目级差异摘要与折叠高危覆盖确认；来源配置新增 WebDAV 测试连接、常见服务帮助抽屉、内嵌目录浏览器面包屑与上一级导航、新建库易记词组与不可找回提示。
+  - **原生体验融合**：新增 Android 原生触觉反馈桥接（CONFIRM / REJECT，遵循用户开关与 Reduce Motion 降级）；自动填充下拉项与输入法候选条挂载 ZeroVault 盾锁图标，支持填充同时自动复制 2FA 验证码至敏感剪贴板（原生 TOTP 计算 + 自动清除）及无匹配时「在 ZeroVault 中搜索凭据…」入口；离线 2FA 扫码页对齐静谧金库蓝令牌、48dp 胶囊按钮与成功绿色高亮 + 触觉确认 + 120ms 定格；≥768dp 宽屏支持密码库 Master-Detail 双栏布局。
+
+### 修复
+
+- 浅色模式卡片边界发飘：`SurfaceCard` 增加 1px 极细描边与轻阴影；输入框补齐焦点环（Focus Ring）与框内右侧操作位；底部导航升级为 Material 3 NavigationBar（图标 + 活跃胶囊 + 标签）。
+- 修复 Android Fabric 下 `Pressable` 同时使用 `android_ripple={{ borderless: true }}` 与 `backgroundColor` 导致背景丢失的问题（悬浮「新建」按钮仅剩模糊阴影、选中筛选胶囊不可见），改为有边界波纹后恢复正常。
+
 ## [0.3.1] - 未发布（开发中）
 
 ### 优化

@@ -1,26 +1,39 @@
 /**
  * 解锁门户页（UnlockScreen）：
- * 层级约束：
- * - Primary：默认密码库自动唤起解锁（生物识别自动弹窗 / 无密码直解 / 主密码自动聚焦）与唯一主按钮
- * - Secondary：多库切换列表（可切换与设为默认库）
- * - Tertiary：状态徽标（WebDAV / 本地 / 远程密钥 / StrongBox / 冲突），零冗余解释文案。
+ * - 首次使用：三张价值区隔卡片分流（WebDAV / 本地 .kdbx / 从零新建）；
+ * - 已配置库：沉浸式单库解锁，多库收纳入库名下拉 BottomSheet；
+ * - 生物识别为唯一视觉焦点，取消/失败温和承接；
+ * - 仅密钥模式直接呈现无歧义提示，彻底移除「可留空」占位符。
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { BrandLogo } from '../components/BrandLogo';
+import { Icon, type IconName } from '../components/Icon';
 import {
   AlertBanner,
   Badge,
   Button,
-  EmptyState,
   FormField,
-  SectionHeader,
   SurfaceCard,
   SwitchRow,
+  type TextInputHandle,
 } from '../components/Primitives';
+import { ProfileSwitcherSheet } from '../components/ProfileSwitcherSheet';
 import { ContentFrame, useSafeInsets } from '../components/SafeLayout';
+import { useKeyboardPadding } from '../components/useKeyboardPadding';
 import { useVaultCoordinator } from '../state/VaultCoordinator';
+
+const ENTRY_CARDS: ReadonlyArray<{
+  readonly key: 'webdav' | 'local' | 'create';
+  readonly icon: IconName;
+  readonly title: string;
+  readonly subtitle: string;
+}> = [
+  { key: 'webdav', icon: 'cloud', title: '连接 WebDAV 同步库', subtitle: '多设备加密同步，防冲突' },
+  { key: 'local', icon: 'file', title: '打开本地 .kdbx', subtitle: '直接读写手机或云盘文件' },
+  { key: 'create', icon: 'plus', title: '从零新建密码库', subtitle: '生成标准 KDBX 4.1 库' },
+];
 
 export function UnlockScreen({
   onOpenSourceSetup,
@@ -29,14 +42,13 @@ export function UnlockScreen({
 }): React.JSX.Element {
   const { colors, spacing, radius, fontSize, fontWeight } = useTheme();
   const insets = useSafeInsets();
+  const keyboardPadding = useKeyboardPadding();
   const {
     profiles,
     defaultProfile,
     activeProfile,
     autoUnlockNonce,
     biometricCapability,
-    selectProfile,
-    setDefaultProfile,
     unlockVault,
     unlockWithBiometric,
   } = useVaultCoordinator();
@@ -47,7 +59,9 @@ export function UnlockScreen({
   const [remoteKeyPassword, setRemoteKeyPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const lastHandledNonceRef = useRef(0);
+  const webdavPwdRef = useRef<TextInputHandle | null>(null);
 
   useEffect(() => {
     setPassword('');
@@ -61,7 +75,7 @@ export function UnlockScreen({
     }
   }, [activeProfile?.id]);
 
-  // 启动 App 或超时锁库回前台时，自动唤起默认密码库解锁（防重复弹窗）
+  // 启动或超时锁库回前台时自动唤起默认密码库解锁（防重复弹窗）
   useEffect(() => {
     if (autoUnlockNonce <= 0 || autoUnlockNonce === lastHandledNonceRef.current) return;
     const target = activeProfile ?? defaultProfile;
@@ -118,20 +132,64 @@ export function UnlockScreen({
         contentContainerStyle={{
           flexGrow: 1,
           justifyContent: 'center',
-          paddingHorizontal: spacing['6'] + Math.max(insets.left, insets.right),
-          paddingVertical: spacing['6'],
+          paddingHorizontal: spacing['4'] + Math.max(insets.left, insets.right),
+          paddingVertical: spacing['8'],
         }}
       >
-        <ContentFrame style={{ maxWidth: 360 }}>
-          <EmptyState
-            iconNode={<BrandLogo size={76} />}
-            title="ZeroVault"
-            primaryLabel="连接 WebDAV"
-            onPrimary={() => onOpenSourceSetup('webdav')}
-          />
+        <ContentFrame style={{ maxWidth: 420, gap: spacing['6'] }}>
+          <View style={{ alignItems: 'center', gap: spacing['3'] }}>
+            <BrandLogo size={76} />
+            <Text style={{ color: colors.text, fontSize: fontSize['2xl'], fontWeight: fontWeight.semibold }}>
+              ZeroVault
+            </Text>
+            <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm }}>
+              本地加密 · 完全掌控你的密码
+            </Text>
+          </View>
+
           <View style={{ gap: spacing['3'] }}>
-            <Button label="打开本地文件" variant="secondary" onPress={() => onOpenSourceSetup('local')} />
-            <Button label="新建密码库" variant="ghost" onPress={() => onOpenSourceSetup('create')} />
+            {ENTRY_CARDS.map((card) => (
+              <SurfaceCard
+                key={card.key}
+                onPress={() => onOpenSourceSetup(card.key)}
+                accessibilityLabel={`${card.title}，${card.subtitle}`}
+                style={{ minHeight: 76, justifyContent: 'center' }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['4'] }}>
+                  <View
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: radius.md,
+                      backgroundColor: colors.actionSubtle,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon name={card.icon} size={22} color={colors.actionSubtleText} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: spacing['2'],
+                      }}
+                    >
+                      <Text style={{ color: colors.text, fontSize: fontSize.base, fontWeight: fontWeight.semibold }}>
+                        {card.title}
+                      </Text>
+                      {card.key === 'webdav' ? <Badge label="常用" tone="primary" /> : null}
+                    </View>
+                    <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm, marginTop: 2 }}>
+                      {card.subtitle}
+                    </Text>
+                  </View>
+                  <Icon name="chevron-right" size={18} color={colors.textMuted} />
+                </View>
+              </SurfaceCard>
+            ))}
           </View>
         </ContentFrame>
       </ScrollView>
@@ -147,6 +205,11 @@ export function UnlockScreen({
     !activeProfile.hasCachedRemoteKeyFile &&
     !activeProfile.hasCachedWebDavPassword;
   const showBiometricPrimary = activeProfile.biometricEnabled && biometricCapability.available;
+
+  const metaLine =
+    activeProfile.sourceKind === 'webdav'
+      ? `WebDAV${activeProfile.keyFileSource.kind === 'webdav' ? ' · 已绑定远程密钥' : ''}${activeProfile.biometricEnabled ? ' · 生物识别' : ''}`
+      : `本地文件${activeProfile.keyFileSource.kind === 'local-saf' ? ' · 本地密钥文件' : ''}${activeProfile.biometricEnabled ? ' · 生物识别' : ''}`;
 
   const handleUnlock = async () => {
     setErrorText(null);
@@ -184,80 +247,123 @@ export function UnlockScreen({
   };
 
   return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
     <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1 }}
       contentContainerStyle={{
         paddingTop: spacing['4'],
-        paddingBottom: spacing['8'],
+        paddingBottom: spacing['8'] + keyboardPadding,
         paddingLeft: spacing['4'] + insets.left,
         paddingRight: spacing['4'] + insets.right,
       }}
       keyboardShouldPersistTaps="handled"
     >
-      <ContentFrame style={{ gap: spacing['4'] }}>
+      <ContentFrame style={{ gap: spacing['5'] }}>
         {/* 紧凑品牌顶栏 */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['3'] }}>
-            <BrandLogo size={40} />
             <Text style={{ color: colors.text, fontSize: fontSize.xl, fontWeight: fontWeight.semibold }}>
               ZeroVault
             </Text>
           </View>
-          <Button label="+ 添加" variant="ghost" compact onPress={() => onOpenSourceSetup('webdav')} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="添加密码库"
+            onPress={() => onOpenSourceSetup('webdav')}
+            android_ripple={{ color: colors.ripple, borderless: true }}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon name="plus" size={22} color={colors.textSecondary} />
+          </Pressable>
         </View>
 
-        {/* 当前密码库状态与解锁卡 */}
-        <SurfaceCard accentTone="primary">
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        {/* 沉浸式当前库标题与元信息 */}
+        <View style={{ alignItems: 'center', gap: spacing['3'], paddingTop: spacing['2'] }}>
+          <BrandLogo size={64} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`当前密码库 ${activeProfile.name}，点按切换密码库`}
+            onPress={() => setSwitcherOpen(true)}
+            android_ripple={{ color: colors.ripple }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing['1'],
+              minHeight: 48,
+              paddingHorizontal: spacing['3'],
+              borderRadius: radius.full,
+            }}
+          >
             <Text
               numberOfLines={1}
-              style={{ color: colors.text, fontSize: fontSize.lg, fontWeight: fontWeight.semibold, flex: 1 }}
+              style={{ color: colors.text, fontSize: fontSize.xl, fontWeight: fontWeight.semibold }}
             >
               {activeProfile.name}
             </Text>
-            <Badge
-              label={activeProfile.sourceKind === 'webdav' ? 'WebDAV' : '本地'}
-              tone={activeProfile.sourceKind === 'webdav' ? 'info' : 'primary'}
-            />
-          </View>
-
-          <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: fontSize.xs, marginTop: 4 }}>
-            {activeProfile.sourceKind === 'webdav'
-              ? activeProfile.webdav?.url
-              : activeProfile.localFileName || activeProfile.localSafUri}
+            <Icon name="chevron-down" size={18} color={colors.textSecondary} />
+          </Pressable>
+          <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+            {metaLine}
           </Text>
-
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-            {defaultProfile?.id === activeProfile.id ? <Badge label="默认" tone="primary" /> : null}
-            {activeProfile.keyFileSource.kind === 'webdav' ? (
-              <Badge label={`远程密钥 · ${activeProfile.keyFileSource.displayName}`} tone="info" />
-            ) : activeProfile.keyFileSource.kind === 'local-saf' ? (
-              <Badge label={`密钥 · ${activeProfile.keyFileSource.displayName}`} tone="neutral" />
-            ) : null}
-            {activeProfile.biometricEnabled ? (
-              <Badge label={activeProfile.biometricStrongBox ? 'StrongBox' : 'TEE 生物识别'} tone="success" />
-            ) : null}
-            {activeProfile.syncMeta.state === 'conflict' ? (
-              <Badge label="同步冲突" tone="danger" />
-            ) : activeProfile.syncMeta.state === 'offline-dirty' || activeProfile.syncMeta.state === 'dirty' ? (
-              <Badge label="待同步" tone="warning" />
-            ) : null}
-          </View>
-        </SurfaceCard>
+        </View>
 
         {errorText ? <AlertBanner title="解锁失败" message={errorText} tone="danger" /> : null}
 
         <SurfaceCard>
           {showBiometricPrimary ? (
-            <View style={{ marginBottom: spacing['4'] }}>
-              <Button label="生物识别解锁" onPress={handleBiometric} loading={submitting} />
+            <>
+              <Button
+                label="生物识别解锁"
+                leftIcon="fingerprint"
+                onPress={handleBiometric}
+                loading={submitting}
+              />
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: spacing['3'],
+                  marginVertical: spacing['4'],
+                }}
+              >
+                <View style={{ flex: 1, height: 1, backgroundColor: colors.borderSubtle }} />
+                <Text style={{ color: colors.textMuted, fontSize: fontSize.xs }}>或使用主密码</Text>
+                <View style={{ flex: 1, height: 1, backgroundColor: colors.borderSubtle }} />
+              </View>
+            </>
+          ) : null}
+
+          {hasKeyFile && noPasswordComponent ? (
+            <View
+              style={{
+                backgroundColor: colors.actionSubtle,
+                borderRadius: radius.md,
+                paddingHorizontal: spacing['3'],
+                paddingVertical: spacing['3'],
+                marginBottom: spacing['3'],
+                gap: spacing['2'],
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['2'] }}>
+                <Icon name="keyfile" size={18} color={colors.actionSubtleText} />
+                <Text style={{ color: colors.actionSubtleText, fontSize: fontSize.sm, fontWeight: fontWeight.semibold, flex: 1 }}>
+                  使用密钥文件解锁（无主密码）
+                </Text>
+              </View>
+              <Button
+                label="改用主密码解锁"
+                variant="ghost"
+                compact
+                onPress={() => setNoPasswordComponent(false)}
+              />
             </View>
           ) : null}
 
-          {hasKeyFile ? (
+          {hasKeyFile && !noPasswordComponent ? (
             <View style={{ marginBottom: spacing['2'] }}>
               <SwitchRow
-                label="仅密钥文件（无密码）"
+                label="仅用密钥文件解锁（无主密码）"
+                icon="keyfile"
                 value={noPasswordComponent}
                 onValueChange={setNoPasswordComponent}
               />
@@ -269,11 +375,11 @@ export function UnlockScreen({
               label="主密码"
               value={password}
               onChangeText={setPassword}
-              placeholder="可留空"
+              placeholder="输入主密码"
               secure
               autoFocus={!showBiometricPrimary && activeProfile.lastPasswordMode === 'password'}
-              returnKeyType="done"
-              onSubmitEditing={handleUnlock}
+              returnKeyType={needWebDavPassword ? 'next' : 'done'}
+              onSubmitEditing={needWebDavPassword ? () => webdavPwdRef.current?.focus() : handleUnlock}
             />
           ) : null}
 
@@ -282,8 +388,11 @@ export function UnlockScreen({
               label="WebDAV 密码"
               value={webdavPassword}
               onChangeText={setWebdavPassword}
-              placeholder="••••••••"
+              placeholder="输入 WebDAV 密码"
               secure
+              inputRef={webdavPwdRef}
+              returnKeyType="done"
+              onSubmitEditing={handleUnlock}
             />
           ) : null}
 
@@ -292,87 +401,37 @@ export function UnlockScreen({
               label="远程密钥 WebDAV 密码"
               value={remoteKeyPassword}
               onChangeText={setRemoteKeyPassword}
-              placeholder="••••••••"
+              placeholder="输入远程密钥密码"
               secure
             />
           ) : null}
 
           <Button
-            label="解锁"
+            label={noPasswordComponent && !showBiometricPrimary ? '用密钥文件解锁' : '解锁'}
             variant={showBiometricPrimary ? 'secondary' : 'primary'}
+            leftIcon={noPasswordComponent ? 'keyfile' : 'shield-check'}
             onPress={handleUnlock}
             loading={submitting}
           />
+
         </SurfaceCard>
 
         {profiles.length > 1 ? (
-          <View>
-            <SectionHeader title={`密码库 (${profiles.length})`} />
-            <View style={{ gap: spacing['2'] }}>
-              {profiles.map((p) => {
-                const isSelected = p.id === activeProfile.id;
-                const isDef = defaultProfile?.id === p.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => selectProfile(p.id)}
-                    style={{
-                      backgroundColor: isSelected ? colors.actionSubtle : colors.surface,
-                      borderRadius: radius.md,
-                      paddingHorizontal: spacing['4'],
-                      paddingVertical: spacing['3'],
-                      flexDirection: 'row',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: isSelected ? colors.actionSubtleText : colors.text,
-                          fontSize: fontSize.base,
-                          fontWeight: fontWeight.semibold,
-                        }}
-                      >
-                        {p.name}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={{
-                          color: isSelected ? colors.actionSubtleText : colors.textMuted,
-                          fontSize: fontSize.xs,
-                          marginTop: 2,
-                        }}
-                      >
-                        {p.sourceKind === 'webdav' ? 'WebDAV' : '本地'}
-                        {p.keyFileSource.kind === 'webdav'
-                          ? ' · 远程密钥'
-                          : p.keyFileSource.kind === 'local-saf'
-                            ? ' · 本地密钥'
-                            : ''}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      {isDef ? (
-                        <Badge label="默认" tone="primary" />
-                      ) : (
-                        <Button
-                          label="设为默认"
-                          variant="ghost"
-                          compact
-                          onPress={() => setDefaultProfile(p.id)}
-                        />
-                      )}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+          <View style={{ alignItems: 'center' }}>
+            <Badge label={`已配置 ${profiles.length} 个密码库 · 点上方库名切换`} tone="neutral" />
           </View>
         ) : null}
       </ContentFrame>
     </ScrollView>
+
+      <ProfileSwitcherSheet
+        visible={switcherOpen}
+        onClose={() => setSwitcherOpen(false)}
+        onAddVault={() => {
+          setSwitcherOpen(false);
+          onOpenSourceSetup('webdav');
+        }}
+      />
+    </View>
   );
 }

@@ -53,12 +53,15 @@ export function useSafeInsets(): ResolvedInsets {
  */
 export function ScreenHeader({
   title,
+  titleNode,
   subtitle,
   left,
   right,
   includeTopInset = false,
 }: {
   readonly title: string;
+  /** 可选自定义标题节点（例如可点击切换密码库的标题按钮） */
+  readonly titleNode?: React.ReactNode;
   readonly subtitle?: string;
   readonly left?: React.ReactNode;
   readonly right?: React.ReactNode;
@@ -81,16 +84,19 @@ export function ScreenHeader({
     >
       <View
         style={{
-          minHeight: 54,
+          minHeight: 56,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: spacing['2'],
-          paddingVertical: 8,
+          paddingVertical: spacing['2'],
         }}
       >
         {left ? <View style={{ flexShrink: 0 }}>{left}</View> : null}
         <View style={{ flex: 1, minWidth: 0 }}>
+          {titleNode ? (
+            titleNode
+          ) : (
           <Text
             numberOfLines={1}
             style={{
@@ -102,6 +108,7 @@ export function ScreenHeader({
           >
             {title}
           </Text>
+          )}
           {subtitle ? (
             <Text
               numberOfLines={1}
@@ -115,7 +122,9 @@ export function ScreenHeader({
             </Text>
           ) : null}
         </View>
-        {right ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 }}>{right}</View> : null}
+        {right ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing['2'], flexShrink: 0 }}>{right}</View>
+        ) : null}
       </View>
     </View>
   );

@@ -19,3 +19,7 @@
 | [0011-2fa-qr-import-and-multi-encoding.md](0011-2fa-qr-import-and-multi-encoding.md) | 已执行 | `0.3.1` | 离线 CameraX+ZXing 扫码与相册识图、Base32/32位Hex/Base64/UTF-8 与 Google Authenticator 迁移码解析及实时预览 |
 | [0012-kdbx-unlock-performance-neon-native-pipeline-biometric-kdf-cache.md](0012-kdbx-unlock-performance-neon-native-pipeline-biometric-kdf-cache.md) | 已执行 | `0.3.1` | ARMv8 NEON Argon2 持久化线程池、KDBX 4.x 原生 HMAC/解密/Gzip/UTF-8 管线、StrongBox 0ms KDF 硬件缓存与单遍摘要扫描 |
 | [0013-zero-copy-native-kdbx-cache-and-autofill-on-unlock.md](0013-zero-copy-native-kdbx-cache-and-autofill-on-unlock.md) | 已执行 | `0.3.1` | 原生零拷贝直读私有缓存与硬件 SHA-256（消灭整库 Base64 往返）、单遍 O(N) 延迟 Autofill 同步与 40ms 快速唤起 |
+| [0014-modern-ui-ux-redesign.md](0014-modern-ui-ux-redesign.md) | 已执行 | `0.4.0` | 执行设计文档 0001 全四阶段：设计系统 2.0、矢量图标、统一路由栈、全界面重构、触觉/自动填充/扫码原生融合与宽屏 Master-Detail 适配 |
+| [0015-fix-borderless-ripple-background.md](0015-fix-borderless-ripple-background.md) | 已执行 | `0.4.0` | 修复 borderless 波纹覆盖 Pressable 背景色导致新建 FAB 模糊、选中筛选胶囊不可见 |
+| [0016-fix-cold-start-profiles-and-native-prefs-bridge.md](0016-fix-cold-start-profiles-and-native-prefs-bridge.md) | 已执行 | `0.4.1` | 修复原生偏好桥参数错配导致冷启动已有连接消失、重配后出现两个连接 |
+| [0017-ui-ux-polish-autofill-sync-and-feature-expansion.md](0017-ui-ux-polish-autofill-sync-and-feature-expansion.md) | 已执行 | `0.7.0` | 全量落地设计方案 0002（Phase 1 设计系统 2.1 与全端 UI 精修、Phase 2 Autofill/墓碑同步与底层释放、Phase 3 导入/批量/安全策略/国际化） |
