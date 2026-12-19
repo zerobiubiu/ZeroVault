@@ -107,7 +107,7 @@ jobs:
           APK_NAME="ZeroVault-${RELEASE_TAG}-android.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "release-assets/${APK_NAME}"
           (cd release-assets && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
-          awk -v v="$VERSION" 'BEGIN{p=0} $0 ~ ("^## \\[" v "\\]"){p=1} p{print} p && /^## \[/ && $0 !~ ("^## \\[" v "\\]"){exit}' CHANGELOG.md > release-assets/RELEASE_NOTES.md
+          awk -v v="$VERSION" 'BEGIN{p=0} p && /^## \[/ && $0 !~ ("^## \\[" v "\\]"){exit} $0 ~ ("^## \\[" v "\\]"){p=1} p{print}' CHANGELOG.md > release-assets/RELEASE_NOTES.md
           echo "" >> release-assets/RELEASE_NOTES.md
           echo "校验文件：SHA256SUMS.txt" >> release-assets/RELEASE_NOTES.md
           cat release-assets/RELEASE_NOTES.md
