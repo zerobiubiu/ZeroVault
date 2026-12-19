@@ -1,6 +1,20 @@
 # 变更日志
 
-本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范，版本号以根 `package.json#version` 为单一事实来源。
+本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本规范。0.8.0 起版本号以 `android/app/build.gradle` 的 `versionName` 为事实来源。
+
+## [0.8.0] - 2026-12-19
+
+### 全新正式签名版本
+
+- **全新正式签名 App**：0.8.0 使用正式发布证书签名，不再使用旧版调试证书。旧版 v0.7.0 及更早版本无法直接覆盖安装；请先导出 `.kdbx` 密码库，卸载旧版后安装本版并重新导入。
+- 自 0.8.0 起，后续版本沿用同一正式证书，可直接覆盖升级并保留应用数据。
+
+### 变更
+
+- 主界面全面迁移至 Android Jetpack Compose（13 屏），解锁后的 KDBX 解析、密码学与业务状态由 Rust `vault-core` 通过 UniFFI 提供，不再依赖 React Native / Hermes / JS 密码学实现。
+- 系统能力改为原生 Kotlin：AutofillService（含 Inline Suggestions、锁态原生认证、Rust PSL 与浏览器签名指纹校验）、Android Keystore / BiometricPrompt、SAF 分块流、WebDAV 强 ETag 同步与冲突合并、离线 QR 扫码、敏感剪贴板与熄屏/超时自动锁库。
+- 移除 React Native、JS/TS 引擎、`argon2_jni.c`、BouncyCastle 依赖与旧 `debug.keystore`；arm64-v8a Release 包约 4.95 MB，仅保留 5 个原生库。
+- 保留 `com.zerovault.app` 与应用数据格式兼容；设置页写前备份文案改为每个外部文件保留一份。
 
 ## [0.7.0] - 2026-12-16
 

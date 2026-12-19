@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14b",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14b-tamper-header-hash.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "error",
+  "expectedError": {
+    "code": "INTEGRITY_FAILURE",
+    "name": "VaultError"
+  },
+  "actualOldEngineError": {
+    "name": "VaultError",
+    "code": "INTEGRITY_FAILURE",
+    "message": "KDBX 4.x 外层头 SHA-256 校验失败，文件可能已损坏。"
+  }
+}

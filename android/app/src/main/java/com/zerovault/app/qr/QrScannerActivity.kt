@@ -85,6 +85,9 @@ class QrScannerActivity : AppCompatActivity() {
   private lateinit var settingsButton: TextView
   private var overlayView: ScannerOverlayView? = null
   private var multiTouchInProgress = false
+  private var reusableYBuffer: ByteArray? = null
+  private var reusableRowBuffer: ByteArray? = null
+  private var reusableRotationBuffer: ByteArray? = null
 
   private val requestCameraPermission = registerForActivityResult(
     ActivityResultContracts.RequestPermission(),
@@ -407,21 +410,32 @@ class QrScannerActivity : AppCompatActivity() {
       val height = imageProxy.height
       val rowStride = plane.rowStride
       val buffer = plane.buffer
-      val yBytes = ByteArray(width * height)
+      if (width <= 0 || height <= 0) return
+      val yBytes = reusableYBuffer?.takeIf { it.size >= width * height }
+        ?: ByteArray(width * height).also { reusableYBuffer = it }
       if (rowStride == width) {
-        buffer.get(yBytes)
+        buffer.get(yBytes, 0, width * height)
       } else {
-        val rowBuf = ByteArray(rowStride)
+        val rowBuf = reusableRowBuffer?.takeIf { it.size >= rowStride }
+          ?: ByteArray(rowStride).also { reusableRowBuffer = it }
+        val rowBytes = minOf(rowStride, rowBuf.size)
         for (row in 0 until height) {
           val remaining = buffer.remaining()
           if (remaining <= 0) break
-          val toRead = minOf(rowStride, remaining)
+          val toRead = minOf(rowBytes, remaining)
           buffer.get(rowBuf, 0, toRead)
           System.arraycopy(rowBuf, 0, yBytes, row * width, minOf(width, toRead))
         }
       }
 
-      val decoded = QrCodeDecoder.decodeYuvLuminance(yBytes, width, height)
+      val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+      val rotationBuffer = if (rotationDegrees % 360 != 0) {
+        reusableRotationBuffer?.takeIf { it.size >= width * height }
+          ?: ByteArray(width * height).also { reusableRotationBuffer = it }
+      } else {
+        null
+      }
+      val decoded = QrCodeDecoder.decodeYuvLuminance(yBytes, width, height, rotationDegrees, rotationBuffer)
       if (!decoded.isNullOrBlank()) {
         deliverResult(decoded)
       }

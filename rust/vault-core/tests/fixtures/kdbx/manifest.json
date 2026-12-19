@@ -1,0 +1,1056 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "tools/fixtures/export-kdbx-fixtures.mts",
+  "generatorNote": "阶段 0/1 由旧 TS 引擎导出；阶段 4 删除 Bun/TS 后夹具保留供 Rust 测试；不修改业务代码。",
+  "syntheticOnly": true,
+  "fixtureRoot": "rust/vault-core/tests/fixtures/kdbx",
+  "deterministicClock": {
+    "baseIso": "2026-01-01T00:00:00.000Z",
+    "baseMs": 1767225600000,
+    "timezone": "UTC"
+  },
+  "randomPolicy": "每夹具固定 seed 的 SHA-256 计数流仅替换 crypto.randomBytes；真实 @noble/@xmldom/pako 算法，无 Mock 加密",
+  "gitIgnoreException": "仅放行 rust/vault-core/tests/fixtures/kdbx/**/synthetic-*.{kdbx,key,keyx}",
+  "counts": {
+    "committedSyntheticKdbx": 27,
+    "committedKeyFiles": 6,
+    "committedSemanticJson": 21,
+    "externalPending": 3,
+    "runtimeGenerated": 1
+  },
+  "fixtures": [
+    {
+      "id": "F01",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.1 AES-256-CBC Argon2id(16MiB/2/p2) 密码+XML v2 密钥文件；全功能结构夹具",
+      "kdbx": {
+        "path": "synthetic-f01-kdbx41-aes-argon2id-full.kdbx",
+        "bytes": 2437,
+        "sha256": "b61df2b49ddb558eaf6aba97a7e5cf1e48288b13e54cde05047f547112c68572"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f01-keyfile-v2.keyx",
+          "bytes": 227,
+          "sha256": "365cd8cb7130f87aca697d25147ae8358cd39b8e328ebc9f410450224fa435fd",
+          "kind": "xml-v2"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+        "keyFile": "synthetic-f01-keyfile-v2.keyx"
+      },
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "argon2id",
+        "iterations": 2,
+        "memoryKiB": 16384,
+        "parallelism": 2
+      },
+      "semanticBaseline": "synthetic-f01-kdbx41-aes-argon2id-full.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F02",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.1 ChaCha20 Argon2d(16MiB/2/p2) 仅密钥文件 password:null + XML v2",
+      "kdbx": {
+        "path": "synthetic-f02-kdbx41-chacha20-argon2d-keyfile-only.kdbx",
+        "bytes": 1171,
+        "sha256": "9b2c0e6f9dd8cadfa0e4de2bb1414092e8b0a2a2807da612417dca119e26a4ba"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f02-keyfile-v2.keyx",
+          "bytes": 227,
+          "sha256": "ccc9a8ca839d84d94d381659d8793c4889685516a89731b7ec9d8fd147b093ad",
+          "kind": "xml-v2"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "no-password",
+        "password": null,
+        "keyFile": "synthetic-f02-keyfile-v2.keyx"
+      },
+      "format": {
+        "version": "4.1",
+        "cipher": "chacha20",
+        "kdf": "argon2d",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "argon2d",
+        "iterations": 2,
+        "memoryKiB": 16384,
+        "parallelism": 2
+      },
+      "semanticBaseline": "synthetic-f02-kdbx41-chacha20-argon2d-keyfile-only.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F03",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.1 AES-256-CBC AES-KDF(60000) 显式空密码 \"\" + 32B 原始密钥文件",
+      "kdbx": {
+        "path": "synthetic-f03-kdbx41-aes-aeskdf-empty-plus-keyfile.kdbx",
+        "bytes": 1159,
+        "sha256": "021331c5f76a32fe2684473736248bd70dc15c9573e217f1ccc446634a72672b"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f03-keyfile-raw32.keyx",
+          "bytes": 32,
+          "sha256": "9e93be04ee61778ce372bd4702b0ba72d9a071f8111cc3f46fd3c3481449cc2e",
+          "kind": "raw-32"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "empty-password",
+        "password": "",
+        "keyFile": "synthetic-f03-keyfile-raw32.keyx"
+      },
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 60000
+      },
+      "semanticBaseline": "synthetic-f03-kdbx41-aes-aeskdf-empty-plus-keyfile.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F04",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.1 ChaCha20 Argon2id(64MiB/3/p2) 仅密码；无压缩；Unicode/XML 特殊字符、60 保护字段、多格式 TOTP",
+      "kdbx": {
+        "path": "synthetic-f04-kdbx41-chacha20-argon2id-64mib-none.kdbx",
+        "bytes": 11961,
+        "sha256": "9ee15f8966b034c81c5c86a71fce4b58512a161c9a982cceaa913e3643941657"
+      },
+      "keyFiles": [],
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F04-MASTER-PASSWORD",
+        "keyFile": null
+      },
+      "format": {
+        "version": "4.1",
+        "cipher": "chacha20",
+        "kdf": "argon2id",
+        "compression": "none"
+      },
+      "kdf": {
+        "type": "argon2id",
+        "iterations": 3,
+        "memoryKiB": 65536,
+        "parallelism": 2
+      },
+      "semanticBaseline": "synthetic-f04-kdbx41-chacha20-argon2id-64mib-none.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F05",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.0 AES-256-CBC AES-KDF(60000) password:null + 64B Hex 密钥文件",
+      "kdbx": {
+        "path": "synthetic-f05-kdbx40-aes-aeskdf-keyfile-only-64hex.kdbx",
+        "bytes": 1143,
+        "sha256": "2e030139971ef2ada95b6641823854a091d582adb3988a06a0d9a8045712dd07"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f05-keyfile-hex64.keyx",
+          "bytes": 64,
+          "sha256": "8d10f232cfb5d0af0313cddc933822d2e626979dd50c7fb610dc643b4485895a",
+          "kind": "hex-64"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "no-password",
+        "password": null,
+        "keyFile": "synthetic-f05-keyfile-hex64.keyx"
+      },
+      "format": {
+        "version": "4.0",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 60000
+      },
+      "semanticBaseline": "synthetic-f05-kdbx40-aes-aeskdf-keyfile-only-64hex.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F06",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 4.0 ChaCha20 Argon2d(16MiB/2/p2) 显式空密码 \"\"",
+      "kdbx": {
+        "path": "synthetic-f06-kdbx40-chacha20-argon2d-empty-password.kdbx",
+        "bytes": 1176,
+        "sha256": "515c5e9e1fb23cb3b5a4ee391af306539bccfbe6d1c30f6057f9451c3e4e7b7d"
+      },
+      "keyFiles": [],
+      "credentials": {
+        "passwordMode": "empty-password",
+        "password": "",
+        "keyFile": null
+      },
+      "format": {
+        "version": "4.0",
+        "cipher": "chacha20",
+        "kdf": "argon2d",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "argon2d",
+        "iterations": 2,
+        "memoryKiB": 16384,
+        "parallelism": 2
+      },
+      "semanticBaseline": "synthetic-f06-kdbx40-chacha20-argon2d-empty-password.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F07",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 3.1 AES-256-CBC AES-KDF(60000) 密码 + XML v1 密钥文件；Salsa20、附件与 History",
+      "kdbx": {
+        "path": "synthetic-f07-kdbx31-aes-aeskdf-password-xmlv1-keyfile.kdbx",
+        "bytes": 1262,
+        "sha256": "5df03dbbd3ff8b7f1b6961939fed9481dd9683546e2d5b36033430cc0ef6be0c"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f07-keyfile-v1.keyx",
+          "bytes": 178,
+          "sha256": "2baa189c0b0ffc59540e2bc4f1b7e9ddb760407a80d1567b358127479a6cb4db",
+          "kind": "xml-v1"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F07-PASSWORD",
+        "keyFile": "synthetic-f07-keyfile-v1.keyx"
+      },
+      "format": {
+        "version": "3.1",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 60000
+      },
+      "semanticBaseline": "synthetic-f07-kdbx31-aes-aeskdf-password-xmlv1-keyfile.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F08",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 3.1 AES-256-CBC AES-KDF(100000) password:null + 0 字节二进制密钥文件",
+      "kdbx": {
+        "path": "synthetic-f08-kdbx31-aes-aeskdf-keyfile-only-zero-byte.kdbx",
+        "bytes": 1070,
+        "sha256": "24de0b5043b66064e6a1ecd9754108454edee0b876dc4a0ceafa3b60c0c06b8b"
+      },
+      "keyFiles": [
+        {
+          "path": "synthetic-f08-keyfile-zero-byte.keyx",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "kind": "zero-byte"
+        }
+      ],
+      "credentials": {
+        "passwordMode": "no-password",
+        "password": null,
+        "keyFile": "synthetic-f08-keyfile-zero-byte.keyx"
+      },
+      "format": {
+        "version": "3.1",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 100000
+      },
+      "semanticBaseline": "synthetic-f08-kdbx31-aes-aeskdf-keyfile-only-zero-byte.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F09",
+      "kind": "single",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "KDBX 3.1 AES-256-CBC AES-KDF(60000) 显式空密码 \"\"",
+      "kdbx": {
+        "path": "synthetic-f09-kdbx31-aes-aeskdf-empty-password.kdbx",
+        "bytes": 1054,
+        "sha256": "da4371793043ac6b738c3fc54a8d0104691e8f400df310959caebd2bd4927bdf"
+      },
+      "keyFiles": [],
+      "credentials": {
+        "passwordMode": "empty-password",
+        "password": "",
+        "keyFile": null
+      },
+      "format": {
+        "version": "3.1",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 60000
+      },
+      "semanticBaseline": "synthetic-f09-kdbx31-aes-aeskdf-empty-password.semantic.json",
+      "expectedOutcome": "ok"
+    },
+    {
+      "id": "F10",
+      "kind": "external-sample",
+      "batch": "external-pending",
+      "status": "external-pending",
+      "description": "KDBX 4.1 Twofish-CBC + Argon2id 16MiB/2/p2，仅密码；TS fallback 无法生成/读取，待外部 KeePass 样本 + 旧 Kotlin 校验",
+      "expectedFile": "external/synthetic-f10-kdbx41-twofish-argon2id-password.kdbx",
+      "expectedKeyFiles": [],
+      "externalDirectory": "external/",
+      "requiredCredentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F10-PASSWORD",
+        "keyFile": null
+      },
+      "semanticBaseline": null
+    },
+    {
+      "id": "F11",
+      "kind": "external-sample",
+      "batch": "external-pending",
+      "status": "external-pending",
+      "description": "KDBX 4.0 Twofish-CBC + AES-KDF 60000，密码+32B 密钥文件；待外部 KeePass 样本 + 旧 Kotlin 校验",
+      "expectedFile": "external/synthetic-f11-kdbx40-twofish-aeskdf-password-keyfile.kdbx",
+      "expectedKeyFiles": [
+        "external/synthetic-f11-keyfile-raw32.keyx"
+      ],
+      "externalDirectory": "external/",
+      "requiredCredentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F11-PASSWORD",
+        "keyFile": "external/synthetic-f11-keyfile-raw32.keyx"
+      },
+      "semanticBaseline": null
+    },
+    {
+      "id": "F12a",
+      "familyId": "F12",
+      "kind": "merge-scenario",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "F12a 仅附件变更合并场景（base/local/remote）",
+      "files": {
+        "base": {
+          "path": "synthetic-f12a-attachment-base.kdbx",
+          "bytes": 1301,
+          "sha256": "8e12294ff201a2b85069ffebffcda2b0ba582813df4d22418c76d6334e34169b",
+          "role": "base"
+        },
+        "local": {
+          "path": "synthetic-f12a-attachment-local.kdbx",
+          "bytes": 1301,
+          "sha256": "152a247ca1a3fa5cda3cb855e29d746458baea66d421b8017555b1ee32c6e0a7",
+          "role": "local"
+        },
+        "remote": {
+          "path": "synthetic-f12a-attachment-remote.kdbx",
+          "bytes": 1317,
+          "sha256": "c66a71497979090a51a643c26ceff910f6c5968e82a561620213c68e9028452e",
+          "role": "remote"
+        }
+      },
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F12a-PASSWORD",
+        "keyFile": null
+      },
+      "semanticBaseline": "synthetic-f12a-merge.semantic.json",
+      "semanticBaselineDigest": {
+        "path": "synthetic-f12a-merge.semantic.json",
+        "bytes": 14240,
+        "sha256": "651d3d3bdde20b9912aeeb9de2c1a62764b27de5a70945ef0c04b7bb5b4e3ff5"
+      }
+    },
+    {
+      "id": "F12b",
+      "familyId": "F12",
+      "kind": "merge-scenario",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "F12b 远端分组墓碑合并场景（base/local/remote）",
+      "files": {
+        "base": {
+          "path": "synthetic-f12b-group-tombstone-base.kdbx",
+          "bytes": 1253,
+          "sha256": "ea6e358d1ff23bf32778771074e65fc4e06f0bc15efa1d48c048bb2e9c3c76c1",
+          "role": "base"
+        },
+        "local": {
+          "path": "synthetic-f12b-group-tombstone-local.kdbx",
+          "bytes": 1269,
+          "sha256": "c16ffd3fb7dd200f30002d0f2a30d9da81aa624a5f56bfc56d97a98eb055dfff",
+          "role": "local"
+        },
+        "remote": {
+          "path": "synthetic-f12b-group-tombstone-remote.kdbx",
+          "bytes": 1045,
+          "sha256": "18eaa3bbb91469f50ec0d8436b83f64ffe2b627f55ff6565e4797e8df5de84b0",
+          "role": "remote"
+        }
+      },
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F12b-PASSWORD",
+        "keyFile": null
+      },
+      "semanticBaseline": "synthetic-f12b-merge.semantic.json",
+      "semanticBaselineDigest": {
+        "path": "synthetic-f12b-merge.semantic.json",
+        "bytes": 9859,
+        "sha256": "7f10c1fee3f9b4c0f879b34de459d6711c3f77e8e3b9d2d9c9fc7ed3601febb1"
+      }
+    },
+    {
+      "id": "F12c",
+      "familyId": "F12",
+      "kind": "merge-scenario",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "F12c 组元数据变更合并场景（base/local/remote）",
+      "files": {
+        "base": {
+          "path": "synthetic-f12c-group-meta-base.kdbx",
+          "bytes": 1253,
+          "sha256": "ec2e1139c39a555d8d255d44653c5755a33939ea5ffc041d6fedfc33e5d391e3",
+          "role": "base"
+        },
+        "local": {
+          "path": "synthetic-f12c-group-meta-local.kdbx",
+          "bytes": 1253,
+          "sha256": "69c6c4d0d8e1d1a1ffbeb9f84a0e5774c6f541d5a60dfa63d62f6ee612ab33da",
+          "role": "local"
+        },
+        "remote": {
+          "path": "synthetic-f12c-group-meta-remote.kdbx",
+          "bytes": 1269,
+          "sha256": "f39df3730d21f543bf25658747b91f68ab90423902b9762014be58a328c84ae6",
+          "role": "remote"
+        }
+      },
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F12c-PASSWORD",
+        "keyFile": null
+      },
+      "semanticBaseline": "synthetic-f12c-merge.semantic.json",
+      "semanticBaselineDigest": {
+        "path": "synthetic-f12c-merge.semantic.json",
+        "bytes": 12852,
+        "sha256": "b9fde26d4ecf195889f1081b633bb7e5f9d83392752ebf2568eefcfd82545130"
+      }
+    },
+    {
+      "id": "F12d",
+      "familyId": "F12",
+      "kind": "upgrade-scenario",
+      "batch": "committed",
+      "source": "old-ts-engine",
+      "description": "F12d KDBX 3.1 History 附件 Ref 升级场景（触发 F9 缺陷）",
+      "kdbx": {
+        "path": "synthetic-f12d-kdbx31-history-attachment.kdbx",
+        "bytes": 1294,
+        "sha256": "3864f35cde26fc99c4e14f64212ac60a56dc4deedf37e9a421c0e12b8294b49b"
+      },
+      "keyFiles": [],
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F12d-PASSWORD",
+        "keyFile": null
+      },
+      "format": {
+        "version": "3.1",
+        "cipher": "aes256-cbc",
+        "kdf": "aes-kdf",
+        "compression": "gzip"
+      },
+      "kdf": {
+        "type": "aes-kdf",
+        "rounds": 60000
+      },
+      "semanticBaseline": "synthetic-f12d-kdbx31-history-attachment.semantic.json",
+      "expectedOutcome": "ok",
+      "defectIds": [
+        "F9"
+      ]
+    },
+    {
+      "id": "F13",
+      "kind": "runtime-generated",
+      "batch": "runtime-generated",
+      "status": "not-committed",
+      "description": "1000+ 条目 KDBX 4.1 AES-256-CBC Argon2id(64MiB/3/p2) 性能夹具；不入库大二进制，Rust 阶段测试代码运行时按需生成",
+      "generatorNote": "rust/vault-core tests generate deterministically at runtime before measuring list/search/merge performance"
+    },
+    {
+      "id": "F14",
+      "kind": "derived-family",
+      "batch": "committed",
+      "source": "old-ts-engine-derived",
+      "parentFixtureId": "F01",
+      "sourceKdbx": "synthetic-f01-kdbx41-aes-argon2id-full.kdbx",
+      "credentials": {
+        "passwordMode": "password",
+        "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+        "keyFile": "synthetic-f01-keyfile-v2.keyx"
+      },
+      "description": "从 F01 派生的篡改/畸形族（a-h：密文/头哈希/头 HMAC 篡改、截断、非法压缩标记、超限 KDF、压缩炸弹、未知外层头字段）",
+      "cases": [
+        {
+          "id": "F14a",
+          "name": "tamper-payload-hmac",
+          "description": "翻转 KDBX4 首个 HMAC 密文块内 1 字节密文；期望完整性校验失败",
+          "file": {
+            "path": "synthetic-f14a-tamper-payload-hmac.kdbx",
+            "bytes": 2437,
+            "sha256": "1a83a19e2d32090ea49985adf0a48f5e405463917678e3060a9bc379514ca709"
+          },
+          "semanticBaseline": "synthetic-f14a-tamper-payload-hmac.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "INTEGRITY_FAILURE",
+            "message": "第 0 号 HMAC 密文块完整性校验失败。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14a-tamper-payload-hmac.semantic.json",
+            "bytes": 613,
+            "sha256": "0a905162d8ee1787b4510d9ebe6dd4c7ce95eb2d80c188928a8e213818bcbb79"
+          }
+        },
+        {
+          "id": "F14b",
+          "name": "tamper-header-hash",
+          "description": "翻转 KDBX4 外层头 SHA-256 校验值 1 字节；期望头哈希校验失败",
+          "file": {
+            "path": "synthetic-f14b-tamper-header-hash.kdbx",
+            "bytes": 2437,
+            "sha256": "9c0bf3327517bd5266e00ace8886690c857512b13c86abb0009df4b71f853c79"
+          },
+          "semanticBaseline": "synthetic-f14b-tamper-header-hash.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "INTEGRITY_FAILURE",
+            "message": "KDBX 4.x 外层头 SHA-256 校验失败，文件可能已损坏。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14b-tamper-header-hash.semantic.json",
+            "bytes": 630,
+            "sha256": "1766dff0a8bdad610e26dec0c22451d74a02671098ae2a81504cd3ad3b8b0684"
+          }
+        },
+        {
+          "id": "F14c",
+          "name": "tamper-header-hmac",
+          "description": "翻转 KDBX4 外层头 HMAC 1 字节；旧引擎归为凭据/HMAC 认证失败",
+          "file": {
+            "path": "synthetic-f14c-tamper-header-hmac.kdbx",
+            "bytes": 2437,
+            "sha256": "e39190bf2d6eeba0b94d9a29247333b233fabf1ce4510eff9dc361b52eb0d1f2"
+          },
+          "semanticBaseline": "synthetic-f14c-tamper-header-hmac.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "INVALID_CREDENTIALS",
+            "message": "主密码或密钥文件不正确（头 HMAC 认证失败）。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14c-tamper-header-hmac.semantic.json",
+            "bytes": 631,
+            "sha256": "65bb470444d71b46ee8f260e5bb85cd8f75270a64423c5e78b873462ae1813d8"
+          }
+        },
+        {
+          "id": "F14d",
+          "name": "truncated-stream",
+          "description": "截断密文块流末尾 20 字节；期望受控 VaultError 而非未捕获崩溃",
+          "file": {
+            "path": "synthetic-f14d-truncated-stream.kdbx",
+            "bytes": 2417,
+            "sha256": "7a8b7a281ef2938294893c701140291d711248788d30b46af963a7e8c62f3e3b"
+          },
+          "semanticBaseline": "synthetic-f14d-truncated-stream.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "INVALID_FILE",
+            "message": "KDBX 二进制流意外截断。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14d-truncated-stream.semantic.json",
+            "bytes": 584,
+            "sha256": "27cd3a697dac2c80a5129888ba6c90cf7c9b56c854c6b564fe8a95540feb047e"
+          }
+        },
+        {
+          "id": "F14e",
+          "name": "malformed-compression-flag",
+          "description": "将外层头 COMPRESSION_FLAGS 值篡改为 2（不支持）",
+          "file": {
+            "path": "synthetic-f14e-malformed-compression-flag.kdbx",
+            "bytes": 2437,
+            "sha256": "4b3068f930a7df9d92bf9d2339de92764791e752a5d4bd4f9d78674a21436a87"
+          },
+          "semanticBaseline": "synthetic-f14e-malformed-compression-flag.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "UNSUPPORTED_ALGORITHM",
+            "message": "不支持的压缩算法标记：2"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14e-malformed-compression-flag.semantic.json",
+            "bytes": 614,
+            "sha256": "33ccbbc90e35990ce72b4688b47b90b8ea6c548c79d6787753a4cd999c8742bd"
+          }
+        },
+        {
+          "id": "F14f",
+          "name": "overlimit-kdf-memory",
+          "description": "最小 KDBX4 外层头声明 Argon2 内存 513 MiB（超过 512 MiB 上限）",
+          "file": {
+            "path": "synthetic-f14f-overlimit-kdf-memory.kdbx",
+            "bytes": 381,
+            "sha256": "5c0068c517372d5ba34f45db3c8dbaa12873093af840412bd76ecd61d2d6f633"
+          },
+          "semanticBaseline": "synthetic-f14f-overlimit-kdf-memory.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "RESOURCE_LIMIT",
+            "message": "Argon2 参数超出设备安全上限。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14f-overlimit-kdf-memory.semantic.json",
+            "bytes": 600,
+            "sha256": "a033f38b0c3c76ae6a3c3882505f90be53d55cac6bfb787c46554a98c4264040"
+          }
+        },
+        {
+          "id": "F14g",
+          "name": "compression-bomb",
+          "description": "合法头/密钥/块流但 gzip 解压体积 65 MiB（超过 64 MiB 上限）",
+          "file": {
+            "path": "synthetic-f14g-compression-bomb.kdbx",
+            "bytes": 66677,
+            "sha256": "77ecab9830447e7581d4d79bb50a1bc9f5b66f9be9567c8c77eca19a0a14a826"
+          },
+          "semanticBaseline": "synthetic-f14g-compression-bomb.semantic.json",
+          "expectedOutcome": "error",
+          "expectedError": {
+            "name": "VaultError",
+            "code": "RESOURCE_LIMIT",
+            "message": "Gzip 解压体积超过安全上限（67108864 字节）。"
+          },
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14g-compression-bomb.semantic.json",
+            "bytes": 615,
+            "sha256": "9f7116616900c33c794ae19e84b764c71ff651515d52a30723f39fc9c885c08a"
+          }
+        },
+        {
+          "id": "F14h",
+          "name": "unknown-outer-header-field",
+          "description": "在 KDBX4 外层头 END 前插入未知字段 0x7f=\"SYNT\" 并重算头哈希/HMAC；旧引擎可读但写回会丢弃",
+          "file": {
+            "path": "synthetic-f14h-unknown-outer-header-field.kdbx",
+            "bytes": 2446,
+            "sha256": "c208cfb7734a6f51aed32bbe36f25ce00ba7ab80131fc9f9acb2f76aec044e8e"
+          },
+          "semanticBaseline": "synthetic-f14h-unknown-outer-header-field.semantic.json",
+          "expectedOutcome": "ok",
+          "expectedError": null,
+          "sourceFixture": "F01",
+          "credentials": {
+            "passwordMode": "password",
+            "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+            "keyFile": "synthetic-f01-keyfile-v2.keyx"
+          },
+          "semanticBaselineDigest": {
+            "path": "synthetic-f14h-unknown-outer-header-field.semantic.json",
+            "bytes": 11583,
+            "sha256": "8f864529c3bf6ae25fcadb474de147ecbe7dd246e790d9927061930581aa8692"
+          }
+        }
+      ],
+      "note": "未知 VariantDictionary 值类型容错与极端时间戳解析将作为阶段 1 单元测试补充，不在本二进制派生族中。"
+    },
+    {
+      "id": "F15",
+      "kind": "external-interop",
+      "batch": "external-pending",
+      "status": "external-pending",
+      "description": "独立 KeePass 2.x / KeePassXC 生成的真实格式互操作样本（至少 2–3 份）；由 external/ 目录对接，不依赖本仓库编码器",
+      "expectedFilesPattern": "external/synthetic-f15-<client>-<version>-<combo>.kdbx",
+      "externalDirectory": "external/",
+      "requiredCredentials": "每份样本在 external/samples.json 登记合成密码",
+      "semanticBaseline": null
+    }
+  ],
+  "files": [
+    {
+      "path": "synthetic-f01-kdbx41-aes-argon2id-full.kdbx",
+      "bytes": 2437,
+      "sha256": "b61df2b49ddb558eaf6aba97a7e5cf1e48288b13e54cde05047f547112c68572"
+    },
+    {
+      "path": "synthetic-f01-kdbx41-aes-argon2id-full.semantic.json",
+      "bytes": 11491,
+      "sha256": "0db90034edbc9b216a49ff898c9e550befb702aca47d6de693472a75c8848f29"
+    },
+    {
+      "path": "synthetic-f01-keyfile-v2.keyx",
+      "bytes": 227,
+      "sha256": "365cd8cb7130f87aca697d25147ae8358cd39b8e328ebc9f410450224fa435fd"
+    },
+    {
+      "path": "synthetic-f02-kdbx41-chacha20-argon2d-keyfile-only.kdbx",
+      "bytes": 1171,
+      "sha256": "9b2c0e6f9dd8cadfa0e4de2bb1414092e8b0a2a2807da612417dca119e26a4ba"
+    },
+    {
+      "path": "synthetic-f02-kdbx41-chacha20-argon2d-keyfile-only.semantic.json",
+      "bytes": 2596,
+      "sha256": "2410e7387dab45afb9bcb67636dc02ca3d9056aaa5356f6016dc3245bdc59cf9"
+    },
+    {
+      "path": "synthetic-f02-keyfile-v2.keyx",
+      "bytes": 227,
+      "sha256": "ccc9a8ca839d84d94d381659d8793c4889685516a89731b7ec9d8fd147b093ad"
+    },
+    {
+      "path": "synthetic-f03-kdbx41-aes-aeskdf-empty-plus-keyfile.kdbx",
+      "bytes": 1159,
+      "sha256": "021331c5f76a32fe2684473736248bd70dc15c9573e217f1ccc446634a72672b"
+    },
+    {
+      "path": "synthetic-f03-kdbx41-aes-aeskdf-empty-plus-keyfile.semantic.json",
+      "bytes": 2624,
+      "sha256": "2f0cff95cc3a96702592991d2ce8b4793bea4a3221b7a5dbb7d3466954d689c5"
+    },
+    {
+      "path": "synthetic-f03-keyfile-raw32.keyx",
+      "bytes": 32,
+      "sha256": "9e93be04ee61778ce372bd4702b0ba72d9a071f8111cc3f46fd3c3481449cc2e"
+    },
+    {
+      "path": "synthetic-f04-kdbx41-chacha20-argon2id-64mib-none.kdbx",
+      "bytes": 11961,
+      "sha256": "9ee15f8966b034c81c5c86a71fce4b58512a161c9a982cceaa913e3643941657"
+    },
+    {
+      "path": "synthetic-f04-kdbx41-chacha20-argon2id-64mib-none.semantic.json",
+      "bytes": 17542,
+      "sha256": "dc2cc84d9aac1cc8d3883d269f97e583abb5d8c34b4f81300bf177a387cbf0b5"
+    },
+    {
+      "path": "synthetic-f05-kdbx40-aes-aeskdf-keyfile-only-64hex.kdbx",
+      "bytes": 1143,
+      "sha256": "2e030139971ef2ada95b6641823854a091d582adb3988a06a0d9a8045712dd07"
+    },
+    {
+      "path": "synthetic-f05-kdbx40-aes-aeskdf-keyfile-only-64hex.semantic.json",
+      "bytes": 2579,
+      "sha256": "29767fb96b30773b18bf429bd0b3bb4a0e3bd16b6e333caa6be7790b2270119c"
+    },
+    {
+      "path": "synthetic-f05-keyfile-hex64.keyx",
+      "bytes": 64,
+      "sha256": "8d10f232cfb5d0af0313cddc933822d2e626979dd50c7fb610dc643b4485895a"
+    },
+    {
+      "path": "synthetic-f06-kdbx40-chacha20-argon2d-empty-password.kdbx",
+      "bytes": 1176,
+      "sha256": "515c5e9e1fb23cb3b5a4ee391af306539bccfbe6d1c30f6057f9451c3e4e7b7d"
+    },
+    {
+      "path": "synthetic-f06-kdbx40-chacha20-argon2d-empty-password.semantic.json",
+      "bytes": 2608,
+      "sha256": "b6cd5493e663067da1bf173b3e4efcd13aff96fd131050a1e07b77ec011def86"
+    },
+    {
+      "path": "synthetic-f07-kdbx31-aes-aeskdf-password-xmlv1-keyfile.kdbx",
+      "bytes": 1262,
+      "sha256": "5df03dbbd3ff8b7f1b6961939fed9481dd9683546e2d5b36033430cc0ef6be0c"
+    },
+    {
+      "path": "synthetic-f07-kdbx31-aes-aeskdf-password-xmlv1-keyfile.semantic.json",
+      "bytes": 3236,
+      "sha256": "de1f48b900b214642aed471d75b8bf3d6acff3709055809c7cb4bdc0b05cf78c"
+    },
+    {
+      "path": "synthetic-f07-keyfile-v1.keyx",
+      "bytes": 178,
+      "sha256": "2baa189c0b0ffc59540e2bc4f1b7e9ddb760407a80d1567b358127479a6cb4db"
+    },
+    {
+      "path": "synthetic-f08-kdbx31-aes-aeskdf-keyfile-only-zero-byte.kdbx",
+      "bytes": 1070,
+      "sha256": "24de0b5043b66064e6a1ecd9754108454edee0b876dc4a0ceafa3b60c0c06b8b"
+    },
+    {
+      "path": "synthetic-f08-kdbx31-aes-aeskdf-keyfile-only-zero-byte.semantic.json",
+      "bytes": 2604,
+      "sha256": "f73265e96d86a0bd553021124aa93b9ffda478336a521d319082e4b185b8d148"
+    },
+    {
+      "path": "synthetic-f08-keyfile-zero-byte.keyx",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "synthetic-f09-kdbx31-aes-aeskdf-empty-password.kdbx",
+      "bytes": 1054,
+      "sha256": "da4371793043ac6b738c3fc54a8d0104691e8f400df310959caebd2bd4927bdf"
+    },
+    {
+      "path": "synthetic-f09-kdbx31-aes-aeskdf-empty-password.semantic.json",
+      "bytes": 2550,
+      "sha256": "8c9065f8da5b0aa95b099ea8a448637a83a77e62c0046cea37b5c7fbe29d26a9"
+    },
+    {
+      "path": "synthetic-f12a-attachment-base.kdbx",
+      "bytes": 1301,
+      "sha256": "8e12294ff201a2b85069ffebffcda2b0ba582813df4d22418c76d6334e34169b"
+    },
+    {
+      "path": "synthetic-f12a-attachment-local.kdbx",
+      "bytes": 1301,
+      "sha256": "152a247ca1a3fa5cda3cb855e29d746458baea66d421b8017555b1ee32c6e0a7"
+    },
+    {
+      "path": "synthetic-f12a-attachment-remote.kdbx",
+      "bytes": 1317,
+      "sha256": "c66a71497979090a51a643c26ceff910f6c5968e82a561620213c68e9028452e"
+    },
+    {
+      "path": "synthetic-f12a-merge.semantic.json",
+      "bytes": 14240,
+      "sha256": "651d3d3bdde20b9912aeeb9de2c1a62764b27de5a70945ef0c04b7bb5b4e3ff5"
+    },
+    {
+      "path": "synthetic-f12b-group-tombstone-base.kdbx",
+      "bytes": 1253,
+      "sha256": "ea6e358d1ff23bf32778771074e65fc4e06f0bc15efa1d48c048bb2e9c3c76c1"
+    },
+    {
+      "path": "synthetic-f12b-group-tombstone-local.kdbx",
+      "bytes": 1269,
+      "sha256": "c16ffd3fb7dd200f30002d0f2a30d9da81aa624a5f56bfc56d97a98eb055dfff"
+    },
+    {
+      "path": "synthetic-f12b-group-tombstone-remote.kdbx",
+      "bytes": 1045,
+      "sha256": "18eaa3bbb91469f50ec0d8436b83f64ffe2b627f55ff6565e4797e8df5de84b0"
+    },
+    {
+      "path": "synthetic-f12b-merge.semantic.json",
+      "bytes": 9859,
+      "sha256": "7f10c1fee3f9b4c0f879b34de459d6711c3f77e8e3b9d2d9c9fc7ed3601febb1"
+    },
+    {
+      "path": "synthetic-f12c-group-meta-base.kdbx",
+      "bytes": 1253,
+      "sha256": "ec2e1139c39a555d8d255d44653c5755a33939ea5ffc041d6fedfc33e5d391e3"
+    },
+    {
+      "path": "synthetic-f12c-group-meta-local.kdbx",
+      "bytes": 1253,
+      "sha256": "69c6c4d0d8e1d1a1ffbeb9f84a0e5774c6f541d5a60dfa63d62f6ee612ab33da"
+    },
+    {
+      "path": "synthetic-f12c-group-meta-remote.kdbx",
+      "bytes": 1269,
+      "sha256": "f39df3730d21f543bf25658747b91f68ab90423902b9762014be58a328c84ae6"
+    },
+    {
+      "path": "synthetic-f12c-merge.semantic.json",
+      "bytes": 12852,
+      "sha256": "b9fde26d4ecf195889f1081b633bb7e5f9d83392752ebf2568eefcfd82545130"
+    },
+    {
+      "path": "synthetic-f12d-kdbx31-history-attachment.kdbx",
+      "bytes": 1294,
+      "sha256": "3864f35cde26fc99c4e14f64212ac60a56dc4deedf37e9a421c0e12b8294b49b"
+    },
+    {
+      "path": "synthetic-f12d-kdbx31-history-attachment.semantic.json",
+      "bytes": 4144,
+      "sha256": "1ceeeadf9ffe32b814fe3eb825d098cff5f93fa9f4857953a825ee15885de422"
+    },
+    {
+      "path": "synthetic-f14a-tamper-payload-hmac.kdbx",
+      "bytes": 2437,
+      "sha256": "1a83a19e2d32090ea49985adf0a48f5e405463917678e3060a9bc379514ca709"
+    },
+    {
+      "path": "synthetic-f14a-tamper-payload-hmac.semantic.json",
+      "bytes": 613,
+      "sha256": "0a905162d8ee1787b4510d9ebe6dd4c7ce95eb2d80c188928a8e213818bcbb79"
+    },
+    {
+      "path": "synthetic-f14b-tamper-header-hash.kdbx",
+      "bytes": 2437,
+      "sha256": "9c0bf3327517bd5266e00ace8886690c857512b13c86abb0009df4b71f853c79"
+    },
+    {
+      "path": "synthetic-f14b-tamper-header-hash.semantic.json",
+      "bytes": 630,
+      "sha256": "1766dff0a8bdad610e26dec0c22451d74a02671098ae2a81504cd3ad3b8b0684"
+    },
+    {
+      "path": "synthetic-f14c-tamper-header-hmac.kdbx",
+      "bytes": 2437,
+      "sha256": "e39190bf2d6eeba0b94d9a29247333b233fabf1ce4510eff9dc361b52eb0d1f2"
+    },
+    {
+      "path": "synthetic-f14c-tamper-header-hmac.semantic.json",
+      "bytes": 631,
+      "sha256": "65bb470444d71b46ee8f260e5bb85cd8f75270a64423c5e78b873462ae1813d8"
+    },
+    {
+      "path": "synthetic-f14d-truncated-stream.kdbx",
+      "bytes": 2417,
+      "sha256": "7a8b7a281ef2938294893c701140291d711248788d30b46af963a7e8c62f3e3b"
+    },
+    {
+      "path": "synthetic-f14d-truncated-stream.semantic.json",
+      "bytes": 584,
+      "sha256": "27cd3a697dac2c80a5129888ba6c90cf7c9b56c854c6b564fe8a95540feb047e"
+    },
+    {
+      "path": "synthetic-f14e-malformed-compression-flag.kdbx",
+      "bytes": 2437,
+      "sha256": "4b3068f930a7df9d92bf9d2339de92764791e752a5d4bd4f9d78674a21436a87"
+    },
+    {
+      "path": "synthetic-f14e-malformed-compression-flag.semantic.json",
+      "bytes": 614,
+      "sha256": "33ccbbc90e35990ce72b4688b47b90b8ea6c548c79d6787753a4cd999c8742bd"
+    },
+    {
+      "path": "synthetic-f14f-overlimit-kdf-memory.kdbx",
+      "bytes": 381,
+      "sha256": "5c0068c517372d5ba34f45db3c8dbaa12873093af840412bd76ecd61d2d6f633"
+    },
+    {
+      "path": "synthetic-f14f-overlimit-kdf-memory.semantic.json",
+      "bytes": 600,
+      "sha256": "a033f38b0c3c76ae6a3c3882505f90be53d55cac6bfb787c46554a98c4264040"
+    },
+    {
+      "path": "synthetic-f14g-compression-bomb.kdbx",
+      "bytes": 66677,
+      "sha256": "77ecab9830447e7581d4d79bb50a1bc9f5b66f9be9567c8c77eca19a0a14a826"
+    },
+    {
+      "path": "synthetic-f14g-compression-bomb.semantic.json",
+      "bytes": 615,
+      "sha256": "9f7116616900c33c794ae19e84b764c71ff651515d52a30723f39fc9c885c08a"
+    },
+    {
+      "path": "synthetic-f14h-unknown-outer-header-field.kdbx",
+      "bytes": 2446,
+      "sha256": "c208cfb7734a6f51aed32bbe36f25ce00ba7ab80131fc9f9acb2f76aec044e8e"
+    },
+    {
+      "path": "synthetic-f14h-unknown-outer-header-field.semantic.json",
+      "bytes": 11583,
+      "sha256": "8f864529c3bf6ae25fcadb474de147ecbe7dd246e790d9927061930581aa8692"
+    }
+  ]
+}

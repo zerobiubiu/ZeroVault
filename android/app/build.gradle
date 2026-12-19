@@ -1,95 +1,28 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
-apply plugin: "com.facebook.react"
+apply plugin: "org.jetbrains.kotlin.plugin.compose"
+apply from: rootProject.file("tokens.gradle")
 
-/**
- * This is the configuration block to customize your React Native Android app.
- * By default you don't need to apply any configuration, just uncomment the lines you need.
- */
-react {
-    /* Folders */
-    //   The root of your project, i.e. where "package.json" lives. Default is '../..'
-    // root = file("../../")
-    //   The folder where the react-native NPM package is. Default is ../../node_modules/react-native
-    // reactNativeDir = file("../../node_modules/react-native")
-    //   The folder where the react-native Codegen package is. Default is ../../node_modules/@react-native/codegen
-    // codegenDir = file("../../node_modules/@react-native/codegen")
-    //   The cli.js file which is the React Native CLI entrypoint. Default is ../../node_modules/react-native/cli.js
-    // cliFile = file("../../node_modules/react-native/cli.js")
-
-    /* Variants */
-    //   The list of variants to that are debuggable. For those we're going to
-    //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
-    //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
-    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
-
-    /* Bundling */
-    //   A list containing the node command and its flags. Default is just 'node'.
-    // nodeExecutableAndArgs = ["node"]
-    //
-    //   The command to run when bundling. By default is 'bundle'
-    // bundleCommand = "ram-bundle"
-    //
-    //   The path to the CLI configuration file. Default is empty.
-    // bundleConfig = file(../rn-cli.config.js)
-    //
-    //   The name of the generated asset file containing your JS bundle
-    // bundleAssetName = "MyApplication.android.bundle"
-    //
-    //   The entry file for bundle generation. Default is 'index.android.js' or 'index.js'
-    // entryFile = file("../js/MyApplication.android.js")
-    //
-    //   A list of extra flags to pass to the 'bundle' commands.
-    //   See https://github.com/react-native-community/cli/blob/main/docs/commands.md#bundle
-    // extraPackagerArgs = []
-
-    /* Hermes Commands */
-    //   The hermes compiler command to run. By default it is 'hermesc'
-    // hermesCommand = "$rootDir/my-custom-hermesc/bin/hermesc"
-    //
-    //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
-    // hermesFlags = ["-O", "-output-source-map"]
-
-    /* Autolinking */
-    autolinkLibrariesWithApp()
-}
-
-/**
- * 正式发布包默认开启 R8 字节码混淆与压缩
- */
 def enableProguardInReleaseBuilds = true
 def enableSeparateBuildPerCPUArchitecture = project.findProperty("zerovaultSplitAbi")?.toString()?.toBoolean() ?: false
-
-/**
- * The preferred build flavor of JavaScriptCore (JSC)
- *
- * For example, to use the international variant, you can use:
- * `def jscFlavor = io.github.react-native-community:jsc-android-intl:2026004.+`
- *
- * The international variant includes ICU i18n library and necessary data
- * allowing to use e.g. `Date.toLocaleString` and `String.localeCompare` that
- * give correct results when using with locales other than en-US. Note that
- * this variant is about 6MiB larger per architecture than default.
- */
-def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+def requestedRustAbis = (project.findProperty("zerovaultRustAbis") ?: "arm64-v8a,armeabi-v7a,x86,x86_64")
+        .toString().split(",").collect { it.trim() }.findAll { !it.isEmpty() }
 
 android {
-    ndkVersion rootProject.ext.ndkVersion
-    buildToolsVersion rootProject.ext.buildToolsVersion
-    compileSdk rootProject.ext.compileSdkVersion
-
     namespace "com.zerovault.app"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    ndkVersion rootProject.ext.ndkVersion
+
     defaultConfig {
         applicationId "com.zerovault.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "0.7.0"
-    }
-    externalNativeBuild {
-        cmake {
-            path "src/main/cpp/CMakeLists.txt"
-            version "3.22.1"
+        versionCode 12
+        versionName "0.8.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters.addAll(requestedRustAbis)
         }
     }
     splits {
@@ -100,48 +33,38 @@ android {
             include "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
         }
     }
-    signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+    def releaseStoreFile = System.getenv("ZEROVAULT_RELEASE_STORE_FILE")?.trim()
+    def hasReleaseSigning = releaseStoreFile != null && !releaseStoreFile.isEmpty()
+    if (hasReleaseSigning) {
+        if (!System.getenv("ZEROVAULT_RELEASE_STORE_PASSWORD") || !System.getenv("ZEROVAULT_RELEASE_KEY_ALIAS") || !System.getenv("ZEROVAULT_RELEASE_KEY_PASSWORD")) {
+            throw new GradleException("已指定 ZEROVAULT_RELEASE_STORE_FILE，但缺少签名密码或别名环境变量。")
         }
-        release {
-            def releaseStoreFile = System.getenv("ZEROVAULT_RELEASE_STORE_FILE")
-            def allowDebugFallback = project.findProperty("zerovaultAllowDebugReleaseSign")?.toString()?.toBoolean() ?: false
-            if (releaseStoreFile != null && !releaseStoreFile.trim().isEmpty()) {
-                def storePass = System.getenv("ZEROVAULT_RELEASE_STORE_PASSWORD")
-                def aliasName = System.getenv("ZEROVAULT_RELEASE_KEY_ALIAS")
-                def keyPass = System.getenv("ZEROVAULT_RELEASE_KEY_PASSWORD")
-                if (!storePass || !aliasName || !keyPass) {
-                    throw new GradleException("已指定 ZEROVAULT_RELEASE_STORE_FILE，但缺少签名密码或别名环境变量。")
-                }
+    }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
                 storeFile file(releaseStoreFile)
-                storePassword storePass
-                keyAlias aliasName
-                keyPassword keyPass
-            } else if (allowDebugFallback) {
-                // 仅当显式传入 -PzerovaultAllowDebugReleaseSign=true 时允许使用调试签名构建体验版 APK
-                storeFile file('debug.keystore')
-                storePassword 'android'
-                keyAlias 'androiddebugkey'
-                keyPassword 'android'
-            } else {
-                // 避免未配置签名时在构建配置阶段直接阻断 assembleDebug 等任务，实际执行 release 打包时校验
-                storeFile file('debug.keystore')
-                storePassword 'android'
-                keyAlias 'androiddebugkey'
-                keyPassword 'android'
+                storePassword System.getenv("ZEROVAULT_RELEASE_STORE_PASSWORD")
+                keyAlias System.getenv("ZEROVAULT_RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("ZEROVAULT_RELEASE_KEY_PASSWORD")
             }
         }
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose true
+    }
     buildTypes {
-        debug {
-            signingConfig signingConfigs.debug
-        }
         release {
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
@@ -149,11 +72,88 @@ android {
     }
 }
 
-dependencies {
-    // The version of react-native is set by the React Native Gradle Plugin
-    implementation("com.facebook.react:react-android")
+// Rust 核心（vault-ffi）Android 多 ABI 构建与 UniFFI Kotlin 绑定生成
+def vaultRustDir = rootProject.file("../rust")
+def vaultUniffiKotlinOut = layout.buildDirectory.dir("generated/uniffi").get().asFile
+def vaultJniLibsOut = layout.buildDirectory.dir("rustJniLibs").get().asFile
+def vaultHostLibName = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        ? "vault_ffi.dll"
+        : (org.gradle.internal.os.OperatingSystem.current().isMacOsX() ? "libvault_ffi.dylib" : "libvault_ffi.so")
+def vaultHostLib = new File(vaultRustDir, "target/debug/${vaultHostLibName}")
+def vaultRustSourceInputs = fileTree(vaultRustDir) {
+    include("**/*.rs", "**/Cargo.toml", "Cargo.lock", "**/uniffi.toml")
+    exclude("target/**")
+}
+def rustAbis = requestedRustAbis
 
-    // ZeroVault 原生安全与密码学依赖
+def cargoBuildRust = tasks.register("cargoBuildRust", Exec) {
+    group = "rust"
+    description = "使用 cargo-ndk 为 Android 多 ABI 交叉编译 vault-ffi .so"
+    workingDir vaultRustDir
+    inputs.files(vaultRustSourceInputs)
+    inputs.property("abis", rustAbis)
+    outputs.dir(vaultJniLibsOut)
+    doFirst {
+        vaultJniLibsOut.deleteDir()
+        vaultJniLibsOut.mkdirs()
+        def ndkHome = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_ROOT")
+        if (!ndkHome) {
+            def sdkDir = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+            if (sdkDir) ndkHome = new File(sdkDir, "ndk/${rootProject.ext.ndkVersion}").absolutePath
+        }
+        if (ndkHome) environment("ANDROID_NDK_HOME", ndkHome)
+        def cmd = ["cargo", "ndk"]
+        rustAbis.each { abi -> cmd.addAll(["-t", abi]) }
+        cmd.addAll(["-o", vaultJniLibsOut.absolutePath, "build", "--release", "-p", "vault-ffi"])
+        commandLine(cmd)
+    }
+}
+
+def cargoBuildRustHost = tasks.register("cargoBuildRustHost", Exec) {
+    group = "rust"
+    description = "本机构建 vault-ffi 以提取 UniFFI 元数据生成 Kotlin 绑定"
+    workingDir vaultRustDir
+    inputs.files(vaultRustSourceInputs)
+    outputs.file(vaultHostLib)
+    commandLine("cargo", "build", "-p", "vault-ffi")
+}
+
+def generateUniffiBindings = tasks.register("generateUniffiBindings", Exec) {
+    group = "rust"
+    description = "通过本地 vault-uniffi-bindgen 生成 Android Kotlin 绑定"
+    dependsOn(cargoBuildRustHost)
+    workingDir vaultRustDir
+    inputs.files(vaultRustSourceInputs)
+    outputs.dir(vaultUniffiKotlinOut)
+    doFirst { vaultUniffiKotlinOut.mkdirs() }
+    commandLine(
+            "cargo", "run", "--quiet", "-p", "vault-uniffi-bindgen", "--",
+            "generate", "--library", vaultHostLib.absolutePath, "--language", "kotlin",
+            "--out-dir", vaultUniffiKotlinOut.absolutePath,
+            "--config", new File(vaultRustDir, "vault-ffi/uniffi.toml").absolutePath,
+            "--no-format"
+    )
+}
+
+tasks.named("preBuild").configure { dependsOn(cargoBuildRust, generateUniffiBindings) }
+
+tasks.withType(Test).configureEach {
+    dependsOn(cargoBuildRustHost)
+    systemProperty("jna.library.path", new File(vaultRustDir, "target/debug").absolutePath)
+    systemProperty("zerovault.repo.root", rootProject.projectDir.parentFile.absolutePath)
+}
+
+android {
+    sourceSets {
+        main {
+            java.srcDirs += [vaultUniffiKotlinOut]
+            jniLibs.srcDirs += [vaultJniLibsOut]
+        }
+    }
+}
+
+dependencies {
+    implementation("net.java.dev.jna:jna:5.15.0@aar")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.autofill:autofill:1.1.0")
@@ -163,28 +163,47 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    def composeBom = platform("androidx.compose:compose-bom:2025.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
-
-    if (hermesEnabled.toBoolean()) {
-        implementation("com.facebook.react:hermes-android")
-    } else {
-        implementation jscFlavor
-    }
+    testImplementation("net.java.dev.jna:jna:5.15.0")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
-gradle.taskGraph.whenReady { taskGraph ->
-    def buildingRelease = taskGraph.allTasks.any {
-        it.name.equalsIgnoreCase("assembleRelease") || it.name.equalsIgnoreCase("bundleRelease")
-    }
-    if (buildingRelease) {
-        def releaseStoreFile = System.getenv("ZEROVAULT_RELEASE_STORE_FILE")
-        def allowDebugFallback = project.findProperty("zerovaultAllowDebugReleaseSign")?.toString()?.toBoolean() ?: false
-        if ((releaseStoreFile == null || releaseStoreFile.trim().isEmpty()) && !allowDebugFallback) {
-            throw new GradleException(
-                "安全门禁阻止：构建 Release APK 必须配置 ZEROVAULT_RELEASE_STORE_FILE 正式签名，或显式传入 -PzerovaultAllowDebugReleaseSign=true。"
-            )
+tasks.register("verifyVersion") {
+    group = "verification"
+    description = "校验 versionName / versionCode 与 CHANGELOG 版本标题一致"
+    doLast {
+        def buildText = project.file("build.gradle").text
+        def nameMatch = (buildText =~ /versionName\s+"([^"]+)"/)
+        def codeMatch = (buildText =~ /versionCode\s+(\d+)/)
+        if (!nameMatch.find() || !codeMatch.find()) {
+            throw new GradleException("android/app/build.gradle 缺少 versionName 或 versionCode")
         }
+        def versionName = nameMatch.group(1)
+        def versionCode = codeMatch.group(1).toInteger()
+        if (!(versionName ==~ /\d+\.\d+\.\d+/)) {
+            throw new GradleException("versionName 必须为语义化版本：${versionName}")
+        }
+        if (versionCode <= 0) {
+            throw new GradleException("versionCode 必须为正整数：${versionCode}")
+        }
+        def changelog = rootProject.file("../CHANGELOG.md").text
+        if (!changelog.contains("## [${versionName}]")) {
+            throw new GradleException("CHANGELOG.md 缺少当前版本标题：## [${versionName}]")
+        }
+        println "Version gate OK: ${versionName} (${versionCode})"
     }
 }

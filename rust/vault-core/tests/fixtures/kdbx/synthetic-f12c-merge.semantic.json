@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F12c",
+  "familyId": "F12",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "defectIds": [
+    "F7"
+  ],
+  "description": "远端修改已存在分组名称/备注/图标：旧引擎仅添加新分组，不更新已有分组元数据。",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F12c-PASSWORD",
+    "keyFile": null
+  },
+  "files": {
+    "base": "synthetic-f12c-group-meta-base.kdbx",
+    "local": "synthetic-f12c-group-meta-local.kdbx",
+    "remote": "synthetic-f12c-group-meta-remote.kdbx"
+  },
+  "ids": {
+    "groupId": "fPYjVpIRTsXipzNO45vaIA==",
+    "entryId": "NYtq+h7eXuG+dXboO1rgeQ=="
+  },
+  "states": {
+    "base": {
+      "name": "SYNTHETIC F12c Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "0KqfSF8bndonMP5IogLdtg==",
+          "name": "SYNTHETIC F12c Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12c Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "fPYjVpIRTsXipzNO45vaIA==",
+          "name": "SYNTHETIC F12c Group Old Name",
+          "notes": "old group notes",
+          "iconId": 48,
+          "parentId": "0KqfSF8bndonMP5IogLdtg==",
+          "path": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+            "groupId": "fPYjVpIRTsXipzNO45vaIA==",
+            "groupPath": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+            "title": "SYNTHETIC F12c Entry",
+            "username": "f12c-user",
+            "url": "https://f12c.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12c"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": false,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12c Entry",
+            "UserName": "f12c-user",
+            "URL": "https://f12c.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+            "Notes": "group metadata merge scenario"
+          },
+          "customFields": [],
+          "notes": "group metadata merge scenario",
+          "attachments": [],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+          "title": "SYNTHETIC F12c Entry",
+          "username": "f12c-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+          "url": "https://f12c.synthetic.example.test"
+        }
+      ]
+    },
+    "local": {
+      "name": "SYNTHETIC F12c Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "0KqfSF8bndonMP5IogLdtg==",
+          "name": "SYNTHETIC F12c Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12c Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "fPYjVpIRTsXipzNO45vaIA==",
+          "name": "SYNTHETIC F12c Group Old Name",
+          "notes": "old group notes",
+          "iconId": 48,
+          "parentId": "0KqfSF8bndonMP5IogLdtg==",
+          "path": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+            "groupId": "fPYjVpIRTsXipzNO45vaIA==",
+            "groupPath": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+            "title": "SYNTHETIC F12c Entry",
+            "username": "f12c-user",
+            "url": "https://f12c.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12c"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": false,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12c Entry",
+            "UserName": "f12c-user",
+            "URL": "https://f12c.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+            "Notes": "group metadata merge scenario"
+          },
+          "customFields": [],
+          "notes": "group metadata merge scenario",
+          "attachments": [],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+          "title": "SYNTHETIC F12c Entry",
+          "username": "f12c-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+          "url": "https://f12c.synthetic.example.test"
+        }
+      ]
+    },
+    "remote": {
+      "name": "SYNTHETIC F12c Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "0KqfSF8bndonMP5IogLdtg==",
+          "name": "SYNTHETIC F12c Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12c Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "fPYjVpIRTsXipzNO45vaIA==",
+          "name": "SYNTHETIC F12c Group Renamed",
+          "notes": "updated group notes",
+          "iconId": 49,
+          "parentId": "0KqfSF8bndonMP5IogLdtg==",
+          "path": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Renamed",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+            "groupId": "fPYjVpIRTsXipzNO45vaIA==",
+            "groupPath": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Renamed",
+            "title": "SYNTHETIC F12c Entry",
+            "username": "f12c-user",
+            "url": "https://f12c.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12c"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": false,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12c Entry",
+            "UserName": "f12c-user",
+            "URL": "https://f12c.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+            "Notes": "group metadata merge scenario"
+          },
+          "customFields": [],
+          "notes": "group metadata merge scenario",
+          "attachments": [],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+          "title": "SYNTHETIC F12c Entry",
+          "username": "f12c-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+          "url": "https://f12c.synthetic.example.test"
+        }
+      ]
+    }
+  },
+  "oldEngineMerge": {
+    "report": {
+      "addedGroups": 0,
+      "addedEntries": 0,
+      "updatedEntries": 0,
+      "deletedEntries": 0,
+      "preservedHistorySnapshots": 0
+    },
+    "mergedGroupName": "SYNTHETIC F12c Group Old Name",
+    "mergedGroupNotes": "old group notes",
+    "mergedGroupIconId": 48,
+    "mergedState": {
+      "name": "SYNTHETIC F12c Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "0KqfSF8bndonMP5IogLdtg==",
+          "name": "SYNTHETIC F12c Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12c Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "fPYjVpIRTsXipzNO45vaIA==",
+          "name": "SYNTHETIC F12c Group Old Name",
+          "notes": "old group notes",
+          "iconId": 48,
+          "parentId": "0KqfSF8bndonMP5IogLdtg==",
+          "path": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+            "groupId": "fPYjVpIRTsXipzNO45vaIA==",
+            "groupPath": "SYNTHETIC F12c Base Vault / SYNTHETIC F12c Group Old Name",
+            "title": "SYNTHETIC F12c Entry",
+            "username": "f12c-user",
+            "url": "https://f12c.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12c"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": false,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12c Entry",
+            "UserName": "f12c-user",
+            "URL": "https://f12c.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+            "Notes": "group metadata merge scenario"
+          },
+          "customFields": [],
+          "notes": "group metadata merge scenario",
+          "attachments": [],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "NYtq+h7eXuG+dXboO1rgeQ==",
+          "title": "SYNTHETIC F12c Entry",
+          "username": "f12c-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12C-PASSWORD",
+          "url": "https://f12c.synthetic.example.test"
+        }
+      ]
+    }
+  },
+  "expectedNewBehavior": {
+    "defectId": "F7",
+    "group": {
+      "id": "fPYjVpIRTsXipzNO45vaIA==",
+      "name": "SYNTHETIC F12c Group Renamed",
+      "notes": "updated group notes",
+      "iconId": 49
+    },
+    "assertions": [
+      "merge 后分组 fPYjVpIRTsXipzNO45vaIA== 名称必须更新为 SYNTHETIC F12c Group Renamed",
+      "merge 后分组备注与图标必须更新 (updated group notes / 49)"
+    ]
+  }
+}

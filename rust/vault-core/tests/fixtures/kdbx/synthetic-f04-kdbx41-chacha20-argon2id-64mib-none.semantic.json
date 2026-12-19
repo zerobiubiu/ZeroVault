@@ -1,0 +1,550 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F04",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f04-kdbx41-chacha20-argon2id-64mib-none.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F04-MASTER-PASSWORD",
+    "keyFile": null
+  },
+  "semantic": {
+    "name": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+    "description": "SYNTHETIC TEST ONLY — & < > \" 特殊字符与 emoji 测试",
+    "format": {
+      "version": "4.1",
+      "cipher": "chacha20",
+      "kdf": "argon2id",
+      "compression": "none"
+    },
+    "cryptoSettings": {
+      "version": "4.1",
+      "cipher": "chacha20",
+      "kdf": "argon2id",
+      "kdfIterations": 3,
+      "kdfMemoryKiB": 65536,
+      "kdfParallelism": 2
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "QwX1qbaRZ284RnE3Q0fvkg==",
+        "name": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+        "isRecycleBin": false,
+        "entryCount": 3
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "lzlXKfgWu/xg8Bpl1FaxGg==",
+          "groupId": "QwX1qbaRZ284RnE3Q0fvkg==",
+          "groupPath": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+          "title": "SYNTHETIC F04 特殊字符 & <XML> \"quotes\" 🚀",
+          "username": "f04-user-&-<synthetic>",
+          "url": "https://f04.synthetic.example.test/?a=1&b=2",
+          "iconId": 0,
+          "tags": [
+            "synthetic",
+            "unicode-特殊",
+            "xml&special"
+          ],
+          "hasPassword": true,
+          "hasTotp": true,
+          "hasAttachments": true,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F04 特殊字符 & <XML> \"quotes\" 🚀",
+          "UserName": "f04-user-&-<synthetic>",
+          "URL": "https://f04.synthetic.example.test/?a=1&b=2",
+          "Password": "SYNTHETIC-TEST-ONLY-F04-PASSWORD-&<>\"",
+          "Notes": "多行备注：第一行 & < > \" ' 🚀\n第二行 SYNTHETIC TEST ONLY"
+        },
+        "customFields": [
+          {
+            "key": "otp",
+            "protected": true,
+            "value": "otpauth://totp/Synthetic%3Af04?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic&algorithm=SHA1&digits=6&period=30"
+          },
+          {
+            "key": "SecretField_01",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-01"
+          },
+          {
+            "key": "SecretField_02",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-02"
+          },
+          {
+            "key": "SecretField_03",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-03"
+          },
+          {
+            "key": "SecretField_04",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-04"
+          },
+          {
+            "key": "SecretField_05",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-05"
+          },
+          {
+            "key": "SecretField_06",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-06"
+          },
+          {
+            "key": "SecretField_07",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-07"
+          },
+          {
+            "key": "SecretField_08",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-08"
+          },
+          {
+            "key": "SecretField_09",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-09"
+          },
+          {
+            "key": "SecretField_10",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-10"
+          },
+          {
+            "key": "SecretField_11",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-11"
+          },
+          {
+            "key": "SecretField_12",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-12"
+          },
+          {
+            "key": "SecretField_13",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-13"
+          },
+          {
+            "key": "SecretField_14",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-14"
+          },
+          {
+            "key": "SecretField_15",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-15"
+          },
+          {
+            "key": "SecretField_16",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-16"
+          },
+          {
+            "key": "SecretField_17",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-17"
+          },
+          {
+            "key": "SecretField_18",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-18"
+          },
+          {
+            "key": "SecretField_19",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-19"
+          },
+          {
+            "key": "SecretField_20",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-20"
+          },
+          {
+            "key": "SecretField_21",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-21"
+          },
+          {
+            "key": "SecretField_22",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-22"
+          },
+          {
+            "key": "SecretField_23",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-23"
+          },
+          {
+            "key": "SecretField_24",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-24"
+          },
+          {
+            "key": "SecretField_25",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-25"
+          },
+          {
+            "key": "SecretField_26",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-26"
+          },
+          {
+            "key": "SecretField_27",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-27"
+          },
+          {
+            "key": "SecretField_28",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-28"
+          },
+          {
+            "key": "SecretField_29",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-29"
+          },
+          {
+            "key": "SecretField_30",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-30"
+          },
+          {
+            "key": "SecretField_31",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-31"
+          },
+          {
+            "key": "SecretField_32",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-32"
+          },
+          {
+            "key": "SecretField_33",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-33"
+          },
+          {
+            "key": "SecretField_34",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-34"
+          },
+          {
+            "key": "SecretField_35",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-35"
+          },
+          {
+            "key": "SecretField_36",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-36"
+          },
+          {
+            "key": "SecretField_37",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-37"
+          },
+          {
+            "key": "SecretField_38",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-38"
+          },
+          {
+            "key": "SecretField_39",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-39"
+          },
+          {
+            "key": "SecretField_40",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-40"
+          },
+          {
+            "key": "SecretField_41",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-41"
+          },
+          {
+            "key": "SecretField_42",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-42"
+          },
+          {
+            "key": "SecretField_43",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-43"
+          },
+          {
+            "key": "SecretField_44",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-44"
+          },
+          {
+            "key": "SecretField_45",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-45"
+          },
+          {
+            "key": "SecretField_46",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-46"
+          },
+          {
+            "key": "SecretField_47",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-47"
+          },
+          {
+            "key": "SecretField_48",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-48"
+          },
+          {
+            "key": "SecretField_49",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-49"
+          },
+          {
+            "key": "SecretField_50",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-50"
+          },
+          {
+            "key": "SecretField_51",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-51"
+          },
+          {
+            "key": "SecretField_52",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-52"
+          },
+          {
+            "key": "SecretField_53",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-53"
+          },
+          {
+            "key": "SecretField_54",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-54"
+          },
+          {
+            "key": "SecretField_55",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-55"
+          },
+          {
+            "key": "SecretField_56",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-56"
+          },
+          {
+            "key": "SecretField_57",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-57"
+          },
+          {
+            "key": "SecretField_58",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-58"
+          },
+          {
+            "key": "SecretField_59",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-59"
+          },
+          {
+            "key": "SecretField_60",
+            "protected": true,
+            "value": "SYNTHETIC-TEST-ONLY-F04-PROTECTED-60"
+          },
+          {
+            "key": "PublicNote",
+            "protected": false,
+            "value": "R&D <synthetic> \"unprotected\""
+          }
+        ],
+        "notes": "多行备注：第一行 & < > \" ' 🚀\n第二行 SYNTHETIC TEST ONLY",
+        "attachments": [
+          {
+            "id": "0",
+            "name": "f04-unicode-附件.txt",
+            "size": 39,
+            "sha256": "8506a5b38a85a9ab8838d82cd79e7a0f5d91511008c0afdb4a6991322883a5b6"
+          }
+        ],
+        "history": [],
+        "totp": {
+          "secretB64": "SGVsbG8h3q2+7w==",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "period": 30,
+          "encoder": "default",
+          "issuer": "Synthetic",
+          "account": "f04",
+          "atMs": 1767225600000,
+          "code": "260025",
+          "remainingSeconds": 30
+        }
+      },
+      {
+        "summary": {
+          "id": "DeAqqb8ynJpFot9MbtItcA==",
+          "groupId": "QwX1qbaRZ284RnE3Q0fvkg==",
+          "groupPath": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+          "title": "SYNTHETIC F04 Base32 TOTP Entry",
+          "username": "f04-base32-user",
+          "url": "https://f04-base32.synthetic.example.test",
+          "iconId": 0,
+          "tags": [],
+          "hasPassword": true,
+          "hasTotp": true,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F04 Base32 TOTP Entry",
+          "UserName": "f04-base32-user",
+          "URL": "https://f04-base32.synthetic.example.test",
+          "Password": "SYNTHETIC-TEST-ONLY-F04-BASE32-PASSWORD",
+          "Notes": "synthetic raw Base32 TOTP input"
+        },
+        "customFields": [
+          {
+            "key": "otp",
+            "protected": true,
+            "value": "JBSWY3DPEHPK3PXP"
+          }
+        ],
+        "notes": "synthetic raw Base32 TOTP input",
+        "attachments": [],
+        "history": [],
+        "totp": {
+          "secretB64": "SGVsbG8h3q2+7w==",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "period": 30,
+          "encoder": "default",
+          "issuer": null,
+          "account": null,
+          "atMs": 1767225600000,
+          "code": "260025",
+          "remainingSeconds": 30
+        }
+      },
+      {
+        "summary": {
+          "id": "636N9SfJT571vw6gIftiUw==",
+          "groupId": "QwX1qbaRZ284RnE3Q0fvkg==",
+          "groupPath": "SYNTHETIC F04 特殊字符 & <XML> 库 🚀",
+          "title": "SYNTHETIC F04 TimeOtp Fields Entry",
+          "username": "f04-timeotp-user",
+          "url": "https://f04-timeotp.synthetic.example.test",
+          "iconId": 0,
+          "tags": [],
+          "hasPassword": true,
+          "hasTotp": true,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F04 TimeOtp Fields Entry",
+          "UserName": "f04-timeotp-user",
+          "URL": "https://f04-timeotp.synthetic.example.test",
+          "Password": "SYNTHETIC-TEST-ONLY-F04-TIMEOTP-PASSWORD",
+          "Notes": "synthetic KeePass TimeOtp-* fields"
+        },
+        "customFields": [
+          {
+            "key": "TimeOtp-Secret-Base32",
+            "protected": true,
+            "value": "JBSWY3DPEHPK3PXP"
+          },
+          {
+            "key": "TimeOtp-Period",
+            "protected": false,
+            "value": "60"
+          },
+          {
+            "key": "TimeOtp-Length",
+            "protected": false,
+            "value": "8"
+          }
+        ],
+        "notes": "synthetic KeePass TimeOtp-* fields",
+        "attachments": [],
+        "history": [],
+        "totp": {
+          "secretB64": "SGVsbG8h3q2+7w==",
+          "algorithm": "SHA1",
+          "digits": 8,
+          "period": 60,
+          "encoder": "default",
+          "issuer": null,
+          "account": null,
+          "atMs": 1767225600000,
+          "code": "80254303",
+          "remainingSeconds": 60
+        }
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "lzlXKfgWu/xg8Bpl1FaxGg==",
+        "title": "SYNTHETIC F04 特殊字符 & <XML> \"quotes\" 🚀",
+        "username": "f04-user-&-<synthetic>",
+        "password": "SYNTHETIC-TEST-ONLY-F04-PASSWORD-&<>\"",
+        "url": "https://f04.synthetic.example.test/?a=1&b=2",
+        "totpUri": "otpauth://totp/Synthetic%3Af04?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic"
+      },
+      {
+        "id": "DeAqqb8ynJpFot9MbtItcA==",
+        "title": "SYNTHETIC F04 Base32 TOTP Entry",
+        "username": "f04-base32-user",
+        "password": "SYNTHETIC-TEST-ONLY-F04-BASE32-PASSWORD",
+        "url": "https://f04-base32.synthetic.example.test",
+        "totpUri": "otpauth://totp/f04-base32-user?secret=JBSWY3DPEHPK3PXP"
+      },
+      {
+        "id": "636N9SfJT571vw6gIftiUw==",
+        "title": "SYNTHETIC F04 TimeOtp Fields Entry",
+        "username": "f04-timeotp-user",
+        "password": "SYNTHETIC-TEST-ONLY-F04-TIMEOTP-PASSWORD",
+        "url": "https://f04-timeotp.synthetic.example.test",
+        "totpUri": "otpauth://totp/f04-timeotp-user?secret=JBSWY3DPEHPK3PXP&digits=8&period=60"
+      }
+    ]
+  },
+  "conversionNote": "converted from gzip to compression=none using old TS primitives; 64MiB/3/p2 KDF retained"
+}

@@ -150,8 +150,13 @@ object AutofillSessionStore {
     expiresAtElapsedMs = null
   }
 
-  fun configurePrefs(clipboardClearAfterMs: Long, copyTotp: Boolean) {
+  @Volatile var enabled = true
+    private set
+
+  fun configurePrefs(clipboardClearAfterMs: Long, copyTotp: Boolean, allowFill: Boolean = true) {
     lock.write {
+      enabled = allowFill
+      if (!allowFill) pendingSave = null
       clipboardClearMs = clipboardClearAfterMs.coerceAtLeast(0L)
       copyTotpEnabled = copyTotp
     }

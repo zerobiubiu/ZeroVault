@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F05",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f05-kdbx40-aes-aeskdf-keyfile-only-64hex.kdbx",
+  "credentials": {
+    "passwordMode": "no-password",
+    "password": null,
+    "keyFile": "synthetic-f05-keyfile-hex64.keyx"
+  },
+  "semantic": {
+    "name": "SYNTHETIC F05 KDBX40 Hex64 Keyfile Vault",
+    "description": "SYNTHETIC TEST ONLY",
+    "format": {
+      "version": "4.0",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "4.0",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "aesRounds": 60000
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "4QrzFTBA41IsjzQQTnCFTw==",
+        "name": "SYNTHETIC F05 KDBX40 Hex64 Keyfile Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F05 KDBX40 Hex64 Keyfile Vault",
+        "isRecycleBin": false,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "M5X2zvCPigC4/Po6Um5vCA==",
+          "groupId": "4QrzFTBA41IsjzQQTnCFTw==",
+          "groupPath": "SYNTHETIC F05 KDBX40 Hex64 Keyfile Vault",
+          "title": "SYNTHETIC F05 Entry",
+          "username": "user-f05",
+          "url": "https://f05.synthetic.example.test/login",
+          "iconId": 1,
+          "tags": [
+            "synthetic",
+            "f05"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F05 Entry",
+          "UserName": "user-f05",
+          "URL": "https://f05.synthetic.example.test/login",
+          "Password": "SYNTHETIC-TEST-ONLY-F05-PASSWORD",
+          "Notes": "SYNTHETIC TEST ONLY F05"
+        },
+        "customFields": [],
+        "notes": "SYNTHETIC TEST ONLY F05",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "M5X2zvCPigC4/Po6Um5vCA==",
+        "title": "SYNTHETIC F05 Entry",
+        "username": "user-f05",
+        "password": "SYNTHETIC-TEST-ONLY-F05-PASSWORD",
+        "url": "https://f05.synthetic.example.test/login"
+      }
+    ]
+  }
+}

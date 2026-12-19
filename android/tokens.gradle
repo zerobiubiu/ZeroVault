@@ -1,0 +1,93 @@
+import groovy.json.JsonSlurper
+
+// 只从仓库令牌生成，构建不需要 Node，也不在运行时解析 JSON。
+@CacheableTask
+abstract class GenerateDesignTokens extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getTokenFile()
+
+    @OutputFile
+    abstract RegularFileProperty getKotlinFile()
+
+    static String color(String value) {
+        if (value ==~ /#[0-9a-fA-F]{6}/) return "Color(0xFF${value.substring(1)})"
+        def rgba = value =~ /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/
+        if (!rgba.matches()) throw new GradleException("无法解析设计令牌颜色：${value}")
+        int alpha = Math.round(rgba.group(4).toDouble() * 255)
+        return String.format(Locale.ROOT, 'Color(0x%02X%02X%02X%02X)', alpha,
+                rgba.group(1).toInteger(), rgba.group(2).toInteger(), rgba.group(3).toInteger())
+    }
+
+    @TaskAction
+    void generate() {
+        def tokens = new JsonSlurper().parse(tokenFile.get().asFile, 'UTF-8')
+        def fields = tokens.semantic.light.keySet()
+        if (fields != tokens.semantic.dark.keySet()) {
+            throw new GradleException('深浅主题的语义色字段不一致')
+        }
+        def out = new StringBuilder('''// 由 design-tokens.json 生成，请勿直接修改。
+package com.zerovault.app.ui.theme
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Immutable
+data class ZvColors(
+''')
+        fields.each { key -> out << "  val ${key}: Color,\n" }
+        out << '  val isDark: Boolean,\n)\n'
+        ['light', 'dark'].each { mode ->
+            def prefix = mode.capitalize()
+            def colors = tokens.semantic[mode]
+            out << "\nval ${prefix}Colors = ZvColors(\n"
+            fields.each { key -> out << "  ${key} = ${color(colors[key])},\n" }
+            out << "  isDark = ${mode == 'dark'},\n)\n"
+            out << "\nval ${prefix}Avatars = listOf(\n"
+            tokens.avatarPalette[mode].each { swatch ->
+                out << "  AvatarSwatch(\"${swatch.name}\", ${color(swatch.bg)}, ${color(swatch.fg)}),\n"
+            }
+            out << ')\n'
+        }
+
+        def primitives = tokens.primitives
+        def group = { String name, Map entries, Closure emit ->
+            out << "\nobject Zv${name} {\n"
+            entries.each { key, value -> out << "  val ${emit(key, value)}\n" }
+            if (name == 'Space') out << '  val touch = s12\n'
+            out << '}\n'
+        }
+        group('Space', primitives.spacing) { k, v -> "s${k} = ${v}.dp" }
+        ['radius', 'borderWidth', 'elevation'].each { name ->
+            group(name.capitalize(), primitives[name]) { k, v -> "${k} = ${v}.dp" }
+        }
+        ['lineHeight', 'opacity', 'zIndex'].each { name ->
+            group(name.capitalize(), primitives[name]) { k, v -> "${k} = ${v}f" }
+        }
+        group('FontWeight', primitives.fontWeight) { k, v -> "${k} = FontWeight(${v})" }
+        group('FontSize', primitives.fontSize) { k, v ->
+            def key = k.endsWith('xl') && k.size() > 2 ? 'xl' + k[0..-3] : k
+            "${key} = ${v}.sp"
+        }
+        def target = kotlinFile.get().asFile
+        target.parentFile.mkdirs()
+        target.setText(out.toString(), 'UTF-8')
+    }
+}
+
+def tokenSources = layout.buildDirectory.dir('generated/zerovault/tokens')
+def generateDesignTokens = tasks.register('generateDesignTokens', GenerateDesignTokens) {
+    group = 'build'
+    description = '从 design-tokens.json 生成 ZeroVault Compose 主题令牌'
+    tokenFile.set(rootProject.file('../design-tokens.json'))
+    kotlinFile.set(tokenSources.map { it.file('com/zerovault/app/ui/theme/ZvTokens.kt') })
+}
+
+// AGP 9 内置 Kotlin 与迁移期外置插件共用 Android 源集，不写 kotlin.sourceSets。
+android.sourceSets.named('main') { sourceSet ->
+    sourceSet.kotlin.directories.add(tokenSources.get().asFile.absolutePath)
+}
+tasks.named('preBuild').configure { dependsOn(generateDesignTokens) }

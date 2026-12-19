@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F12d",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f12d-kdbx31-history-attachment.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F12d-PASSWORD",
+    "keyFile": null
+  },
+  "semantic": {
+    "name": "SYNTHETIC F12d KDBX31 History Attachment Vault",
+    "description": "SYNTHETIC TEST ONLY history attachment ref upgrade",
+    "format": {
+      "version": "3.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "3.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "aesRounds": 60000
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "c9u7TGDRPsel1LFPqeJU6w==",
+        "name": "SYNTHETIC F12d KDBX31 History Attachment Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F12d KDBX31 History Attachment Vault",
+        "isRecycleBin": false,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "mpgoTvWAeDm6hHkJXtbuJQ==",
+          "groupId": "c9u7TGDRPsel1LFPqeJU6w==",
+          "groupPath": "SYNTHETIC F12d KDBX31 History Attachment Vault",
+          "title": "SYNTHETIC F12d History Attachment Entry",
+          "username": "f12d-user",
+          "url": "https://f12d.synthetic.example.test",
+          "iconId": 0,
+          "tags": [
+            "synthetic",
+            "f12d"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": true,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:05.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F12d History Attachment Entry",
+          "UserName": "f12d-user",
+          "URL": "https://f12d.synthetic.example.test",
+          "Password": "SYNTHETIC-TEST-ONLY-F12D-PASSWORD-NEW",
+          "Notes": "synthetic F12d updated entry with history attachment ref"
+        },
+        "customFields": [],
+        "notes": "synthetic F12d updated entry with history attachment ref",
+        "attachments": [
+          {
+            "id": "1",
+            "name": "b.dat",
+            "size": 27,
+            "sha256": "493d065cd017daf421e7e2deb0d4ceaca08900eb4cbbe6a3c74c3acac29ef1e2"
+          }
+        ],
+        "history": [
+          {
+            "index": 0,
+            "title": "SYNTHETIC F12d History Attachment Entry",
+            "username": "f12d-user",
+            "url": "https://f12d.synthetic.example.test",
+            "password": "SYNTHETIC-TEST-ONLY-F12D-PASSWORD-OLD",
+            "notes": "synthetic F12d history attachment scenario",
+            "customFields": [],
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "mpgoTvWAeDm6hHkJXtbuJQ==",
+        "title": "SYNTHETIC F12d History Attachment Entry",
+        "username": "f12d-user",
+        "password": "SYNTHETIC-TEST-ONLY-F12D-PASSWORD-NEW",
+        "url": "https://f12d.synthetic.example.test"
+      }
+    ]
+  },
+  "preUpgradeConstructedState": {
+    "kdbx3BinaryIdsInMeta": [
+      "1"
+    ],
+    "currentEntryAttachmentRefs": [
+      "1"
+    ],
+    "historyEntryAttachmentRefs": [
+      "1"
+    ]
+  },
+  "defectId": "F9",
+  "oldEngineUpgradeBehavior": "upgradeKdbx31To41 的 remapRefs 仅遍历当前 Entry，不进入 History；oldID 1→newIdx 0 后 History Ref 仍为 1（binaries4 长度 1，越界）。",
+  "expectedNewBehavior": {
+    "afterUpgradeTo41": {
+      "allRefsResolveWithinBinaries4": true,
+      "currentEntryAttachmentRefs": [
+        "0"
+      ],
+      "historyEntryAttachmentRefs": [
+        "0"
+      ],
+      "currentAttachmentDataSha256": "493d065cd017daf421e7e2deb0d4ceaca08900eb4cbbe6a3c74c3acac29ef1e2",
+      "metaBinariesRemoved": true
+    }
+  }
+}

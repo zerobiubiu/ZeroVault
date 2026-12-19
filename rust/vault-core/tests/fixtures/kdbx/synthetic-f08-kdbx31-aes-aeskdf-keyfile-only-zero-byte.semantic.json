@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F08",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f08-kdbx31-aes-aeskdf-keyfile-only-zero-byte.kdbx",
+  "credentials": {
+    "passwordMode": "no-password",
+    "password": null,
+    "keyFile": "synthetic-f08-keyfile-zero-byte.keyx"
+  },
+  "semantic": {
+    "name": "SYNTHETIC F08 KDBX31 Zero Byte Keyfile Vault",
+    "description": "SYNTHETIC TEST ONLY",
+    "format": {
+      "version": "3.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "3.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "aesRounds": 100000
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "0cXjxNlN0plEQsAcZu+guw==",
+        "name": "SYNTHETIC F08 KDBX31 Zero Byte Keyfile Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F08 KDBX31 Zero Byte Keyfile Vault",
+        "isRecycleBin": false,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "8z3gWCMTqvXCwSXpAnscgA==",
+          "groupId": "0cXjxNlN0plEQsAcZu+guw==",
+          "groupPath": "SYNTHETIC F08 KDBX31 Zero Byte Keyfile Vault",
+          "title": "SYNTHETIC F08 Entry",
+          "username": "user-f08",
+          "url": "https://f08.synthetic.example.test/login",
+          "iconId": 1,
+          "tags": [
+            "synthetic",
+            "f08"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F08 Entry",
+          "UserName": "user-f08",
+          "URL": "https://f08.synthetic.example.test/login",
+          "Password": "SYNTHETIC-TEST-ONLY-F08-PASSWORD",
+          "Notes": "SYNTHETIC TEST ONLY F08"
+        },
+        "customFields": [],
+        "notes": "SYNTHETIC TEST ONLY F08",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "8z3gWCMTqvXCwSXpAnscgA==",
+        "title": "SYNTHETIC F08 Entry",
+        "username": "user-f08",
+        "password": "SYNTHETIC-TEST-ONLY-F08-PASSWORD",
+        "url": "https://f08.synthetic.example.test/login"
+      }
+    ]
+  }
+}

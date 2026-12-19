@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14g",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14g-compression-bomb.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "error",
+  "expectedError": {
+    "code": "RESOURCE_LIMIT",
+    "name": "VaultError"
+  },
+  "actualOldEngineError": {
+    "name": "VaultError",
+    "code": "RESOURCE_LIMIT",
+    "message": "Gzip 解压体积超过安全上限（67108864 字节）。"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14a",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14a-tamper-payload-hmac.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "error",
+  "expectedError": {
+    "code": "INTEGRITY_FAILURE",
+    "name": "VaultError"
+  },
+  "actualOldEngineError": {
+    "name": "VaultError",
+    "code": "INTEGRITY_FAILURE",
+    "message": "第 0 号 HMAC 密文块完整性校验失败。"
+  }
+}

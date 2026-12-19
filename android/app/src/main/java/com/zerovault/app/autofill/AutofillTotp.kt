@@ -1,16 +1,11 @@
 package com.zerovault.app.autofill
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.PersistableBundle
+import com.zerovault.app.storage.AndroidClipboardPort
+import com.zerovault.app.storage.ClipboardGuard
+import com.zerovault.app.storage.MainHandlerClearScheduler
 import java.net.URLDecoder
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -110,59 +105,30 @@ object AutofillTotp {
 }
 
 /**
- * 自动填充后写入敏感剪贴板并在设定时长后自动清除（期间用户复制其他内容则自动失效）。
+ * 自动填充后写入敏感剪贴板并在设定时长后自动清除：
+ * 复用 ClipboardGuard 的严格代次判定，用户后续复制其他内容时绝不误清。
  */
 object AutofillClipboard {
-  private val generation = AtomicInteger(0)
-  private val handler = Handler(Looper.getMainLooper())
+  @Volatile
+  private var guard: ClipboardGuard? = null
+
+  private fun guard(context: Context): ClipboardGuard {
+    val existing = guard
+    if (existing != null) return existing
+    synchronized(this) {
+      val again = guard
+      if (again != null) return again
+      val appContext = context.applicationContext
+      val created = ClipboardGuard(
+        AndroidClipboardPort(appContext),
+        MainHandlerClearScheduler(),
+      )
+      guard = created
+      return created
+    }
+  }
 
   fun copySensitive(context: Context, text: String, label: String, clearAfterMs: Long): Boolean {
-    return try {
-      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val clip = ClipData.newPlainText(label, text)
-      clip.description.extras = PersistableBundle().apply {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-          putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-        } else {
-          putBoolean("android.content.extra.IS_SENSITIVE", true)
-        }
-      }
-      val listener = ClipboardManager.OnPrimaryClipChangedListener {
-        generation.incrementAndGet()
-      }
-      clipboard.addPrimaryClipChangedListener(listener)
-      clipboard.setPrimaryClip(clip)
-      val expected = generation.get()
-      if (clearAfterMs > 0) {
-        handler.postDelayed({
-          try {
-            if (generation.get() <= expected + 1) {
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                clipboard.clearPrimaryClip()
-              } else {
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-              }
-            }
-          } catch (_: Exception) {
-            // 忽略清理异常
-          } finally {
-            try {
-              clipboard.removePrimaryClipChangedListener(listener)
-            } catch (_: Exception) {
-              // 忽略反注册异常
-            }
-          }
-        }, clearAfterMs)
-      } else {
-        try {
-          clipboard.removePrimaryClipChangedListener(listener)
-        } catch (_: Exception) {
-          // 忽略反注册异常
-        }
-      }
-      true
-    } catch (_: Exception) {
-      false
-    }
+    return guard(context).copySensitive(text, label, clearAfterMs)
   }
 }

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F03",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f03-kdbx41-aes-aeskdf-empty-plus-keyfile.kdbx",
+  "credentials": {
+    "passwordMode": "empty-password",
+    "password": "",
+    "keyFile": "synthetic-f03-keyfile-raw32.keyx"
+  },
+  "semantic": {
+    "name": "SYNTHETIC F03 Empty Password Plus Raw Keyfile Vault",
+    "description": "SYNTHETIC TEST ONLY",
+    "format": {
+      "version": "4.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "4.1",
+      "cipher": "aes256-cbc",
+      "kdf": "aes-kdf",
+      "aesRounds": 60000
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "xQXGh1iW3RtxQXTcYBPv1w==",
+        "name": "SYNTHETIC F03 Empty Password Plus Raw Keyfile Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F03 Empty Password Plus Raw Keyfile Vault",
+        "isRecycleBin": false,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "1y4YTxo2vSIy772rrqAZCw==",
+          "groupId": "xQXGh1iW3RtxQXTcYBPv1w==",
+          "groupPath": "SYNTHETIC F03 Empty Password Plus Raw Keyfile Vault",
+          "title": "SYNTHETIC F03 Entry",
+          "username": "user-f03",
+          "url": "https://f03.synthetic.example.test/login",
+          "iconId": 1,
+          "tags": [
+            "synthetic",
+            "f03"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F03 Entry",
+          "UserName": "user-f03",
+          "URL": "https://f03.synthetic.example.test/login",
+          "Password": "SYNTHETIC-TEST-ONLY-F03-PASSWORD",
+          "Notes": "SYNTHETIC TEST ONLY F03"
+        },
+        "customFields": [],
+        "notes": "SYNTHETIC TEST ONLY F03",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "1y4YTxo2vSIy772rrqAZCw==",
+        "title": "SYNTHETIC F03 Entry",
+        "username": "user-f03",
+        "password": "SYNTHETIC-TEST-ONLY-F03-PASSWORD",
+        "url": "https://f03.synthetic.example.test/login"
+      }
+    ]
+  }
+}

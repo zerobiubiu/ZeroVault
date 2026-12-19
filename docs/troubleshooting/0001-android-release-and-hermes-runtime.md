@@ -1,10 +1,10 @@
 # 0001 - 真机安装 Debug APK 报错与 Hermes 运行时兼容性排查
 
-- **状态**：已执行
-- **影响范围**：Android 真机独立安装、Hermes JS 运行时、WebDAV 与 TOTP 解析
+- **状态**：已过期（历史排查记录；React Native/Hermes 运行时已于 v0.8.0 移除）
+- **影响范围**：v0.1.1–v0.7.0 的 Android 真机独立安装、Hermes JS 运行时、WebDAV 与 TOTP 解析
 - **前置文档**：无
-- **替代文档**：无
-- **生效版本**：`0.1.1`
+- **替代文档**：[ADR-0002](../decisions/0002-compose-rust-core.md)
+- **生效版本**：`0.1.1`（历史）
 
 ---
 

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F02",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "fixtureFile": "synthetic-f02-kdbx41-chacha20-argon2d-keyfile-only.kdbx",
+  "credentials": {
+    "passwordMode": "no-password",
+    "password": null,
+    "keyFile": "synthetic-f02-keyfile-v2.keyx"
+  },
+  "semantic": {
+    "name": "SYNTHETIC F02 Keyfile Only Vault",
+    "description": "SYNTHETIC TEST ONLY",
+    "format": {
+      "version": "4.1",
+      "cipher": "chacha20",
+      "kdf": "argon2d",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "4.1",
+      "cipher": "chacha20",
+      "kdf": "argon2d",
+      "kdfIterations": 2,
+      "kdfMemoryKiB": 16384,
+      "kdfParallelism": 2
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": null,
+    "groups": [
+      {
+        "id": "xrgK4znxDiqXS0x2frzRHg==",
+        "name": "SYNTHETIC F02 Keyfile Only Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F02 Keyfile Only Vault",
+        "isRecycleBin": false,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "i3KdXa6eZqB2AJvu7FodPw==",
+          "groupId": "xrgK4znxDiqXS0x2frzRHg==",
+          "groupPath": "SYNTHETIC F02 Keyfile Only Vault",
+          "title": "SYNTHETIC F02 Entry",
+          "username": "user-f02",
+          "url": "https://f02.synthetic.example.test/login",
+          "iconId": 1,
+          "tags": [
+            "synthetic",
+            "f02"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "SYNTHETIC F02 Entry",
+          "UserName": "user-f02",
+          "URL": "https://f02.synthetic.example.test/login",
+          "Password": "SYNTHETIC-TEST-ONLY-F02-PASSWORD",
+          "Notes": "SYNTHETIC TEST ONLY F02"
+        },
+        "customFields": [],
+        "notes": "SYNTHETIC TEST ONLY F02",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [],
+    "autofill": [
+      {
+        "id": "i3KdXa6eZqB2AJvu7FodPw==",
+        "title": "SYNTHETIC F02 Entry",
+        "username": "user-f02",
+        "password": "SYNTHETIC-TEST-ONLY-F02-PASSWORD",
+        "url": "https://f02.synthetic.example.test/login"
+      }
+    ]
+  }
+}

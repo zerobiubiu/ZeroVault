@@ -16,19 +16,23 @@ pnpm-lock.yaml
 *.kdbx
 *.key
 *.keyx
+# 阶段 0/1 重构合成基准夹具：仅放行共享目录下明确以 synthetic- 命名的测试文件（不含真实凭据）
+!rust/vault-core/tests/fixtures/kdbx/**/synthetic-*.kdbx
+!rust/vault-core/tests/fixtures/kdbx/**/synthetic-*.key
+!rust/vault-core/tests/fixtures/kdbx/**/synthetic-*.keyx
 .env
 .env.*
 *.jks
 *.keystore
-!android/app/debug.keystore
 
-# Android / Gradle 构建产物
+# Android / Gradle / Rust 构建产物
 android/.gradle/
 android/.kotlin/
 android/build/
 android/app/build/
 android/app/.cxx/
 android/local.properties
+rust/target/
 *.apk
 *.aab
 *.hprof

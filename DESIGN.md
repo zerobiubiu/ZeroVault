@@ -1,7 +1,7 @@
 # ZeroVault 设计系统手册：静谧金库蓝
 
 > 本文件遵循 Refactoring UI 规则体系（原始色阶 + 语义令牌双层结构）与深浅色独立对比度校验门禁。
-> 唯一事实来源：[design-tokens.json](design-tokens.json) → 自动生成 [src/theme/tokens.ts](src/theme/tokens.ts)。
+> 唯一事实来源：[design-tokens.json](design-tokens.json) → 由 [android/tokens.gradle](android/tokens.gradle) 生成 Compose 令牌。
 > 设计系统 2.1（0.5.0）：校准深色表面深度与三层文字灰阶、新增 `surfaceNested`/`dangerPressed`/`dangerRipple`/`switchThumb` 令牌与 80 组 WCAG AA 对比度门禁。
 
 ## 1. 产品视觉个性（三轴定位）
@@ -24,7 +24,7 @@
   - 浅色模式卡片辅以 `elevation.xs` 轻阴影，深色模式靠明度抬升 + 低饱和描边表达层级。
 - **密码字符语义分色**：详情明文、全屏大字模式与生成器预览按字符类型着色，消除 `0/O`、`1/l/I` 视觉歧义：
   - `syntaxLetter`：主文本色；`syntaxDigit`：冷蓝/青蓝；`syntaxSymbol`：暖琥珀。
-  - 三类字符色在 `surface` 与 `surfaceSunken` 上均纳入 `bun run tokens` ≥ 4.5:1 校验。
+  - 三类字符色在 `surface` 与 `surfaceSunken` 上均纳入 `ContrastTokenTest` 的 80 组 WCAG AA 校验。
 - **条目确定性头像色板（`avatarPalette`）**：6 组低饱和柔和底色 + 高对比前景（青蓝、松绿、靛紫、琥珀、珊瑚、石墨），按条目标题/域名哈希确定性映射，深浅色独立配对并通过 ≥ 4.5:1 校验；默认 `iconId`（`0/1`）回退至确定性首字母头像，高辨识分类图标（`19/23/37/48/62`）映射语义矢量图标。
 - **状态语义不独靠颜色**：同步状态、冲突、过期与安全提示必须同时使用文字、图标/角标与颜色三通道表达。
 
@@ -54,4 +54,4 @@
 
 ## 6. 缺失处理约定
 
-- 如遇现有令牌未覆盖的视觉需求，先在 [tools/generate-and-verify-tokens.mts](tools/generate-and-verify-tokens.mts) 新增语义令牌并通过 `bun run tokens` 对比度门禁校验，严禁在组件内临时硬编码色值或随意增添中间色阶。
+- 如遇现有令牌未覆盖的视觉需求，先在 [design-tokens.json](design-tokens.json) 新增语义令牌并通过 `ContrastTokenTest` 对比度门禁校验，严禁在组件内临时硬编码色值或随意增添中间色阶。

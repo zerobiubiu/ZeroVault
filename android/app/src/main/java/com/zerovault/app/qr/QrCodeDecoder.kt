@@ -53,10 +53,64 @@ internal object QrCodeDecoder {
     return null
   }
 
-  fun decodeYuvLuminance(yPlane: ByteArray, width: Int, height: Int): String? {
+  fun decodeYuvLuminance(
+    yPlane: ByteArray,
+    width: Int,
+    height: Int,
+    rotationDegrees: Int = 0,
+    rotationBuffer: ByteArray? = null,
+  ): String? {
     if (width <= 0 || height <= 0 || yPlane.size < width * height) return null
-    val source = PlanarYUVLuminanceSource(yPlane, width, height, 0, 0, width, height, false)
+    val normalized = ((rotationDegrees % 360) + 360) % 360
+    val source = when (normalized) {
+      0 -> PlanarYUVLuminanceSource(yPlane, width, height, 0, 0, width, height, false)
+      90, 180, 270 -> {
+        val rotated = if (rotationBuffer != null && rotationBuffer.size >= width * height) {
+          rotationBuffer
+        } else {
+          ByteArray(width * height)
+        }
+        rotateY(yPlane, rotated, width, height, normalized)
+        val dstWidth = if (normalized == 180) width else height
+        val dstHeight = if (normalized == 180) height else width
+        PlanarYUVLuminanceSource(rotated, dstWidth, dstHeight, 0, 0, dstWidth, dstHeight, false)
+      }
+      else -> return null
+    }
     return tryDecodeSource(source)
+  }
+
+  /** 将 Y 平面顺时针旋转 90/180/270 度写入调用方复用缓冲；不产生额外数组分配。 */
+  private fun rotateY(src: ByteArray, dst: ByteArray, width: Int, height: Int, degrees: Int) {
+    when (degrees) {
+      90 -> {
+        // old(x,y) -> new(H-1-y, x)，新宽=height 新高=width
+        for (y in 0 until height) {
+          val rowBase = y * width
+          for (x in 0 until width) {
+            dst[x * height + (height - 1 - y)] = src[rowBase + x]
+          }
+        }
+      }
+      180 -> {
+        for (y in 0 until height) {
+          val rowBase = y * width
+          val dstRow = (height - 1 - y) * width
+          for (x in 0 until width) {
+            dst[dstRow + (width - 1 - x)] = src[rowBase + x]
+          }
+        }
+      }
+      270 -> {
+        // old(x,y) -> new(y, W-1-x)，新宽=height 新高=width
+        for (y in 0 until height) {
+          val rowBase = y * width
+          for (x in 0 until width) {
+            dst[(width - 1 - x) * height + y] = src[rowBase + x]
+          }
+        }
+      }
+    }
   }
 
   fun decodeBitmap(bitmap: Bitmap): String? {
@@ -75,9 +129,11 @@ internal object QrCodeDecoder {
 
     // 1. 仅探测宽高，计算降采样倍率防高像素截图 OOM
     val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { stream ->
+    val boundsStream = resolver.openInputStream(uri)
+      ?: throw IllegalArgumentException("无法读取所选图片文件")
+    boundsStream.use { stream ->
       BitmapFactory.decodeStream(stream, null, boundsOpts)
-    } ?: throw IllegalArgumentException("无法读取所选图片文件")
+    }
 
     val origW = boundsOpts.outWidth
     val origH = boundsOpts.outHeight

@@ -1,0 +1,449 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F12a",
+  "familyId": "F12",
+  "synthetic": true,
+  "source": "old-ts-engine",
+  "defectIds": [
+    "F7"
+  ],
+  "description": "仅远端附件内容变更（String/Tags 不变）：旧引擎因 isEntryContentEqual 只比较 Strings+Tags 而跳过更新。",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F12a-PASSWORD",
+    "keyFile": null
+  },
+  "files": {
+    "base": "synthetic-f12a-attachment-base.kdbx",
+    "local": "synthetic-f12a-attachment-local.kdbx",
+    "remote": "synthetic-f12a-attachment-remote.kdbx"
+  },
+  "ids": {
+    "groupId": "R+Q9wlkzNXrJ4a1K03IpWA==",
+    "entryId": "RxWmY7lYoygzfEYPcRwI5w=="
+  },
+  "states": {
+    "base": {
+      "name": "SYNTHETIC F12a Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "name": "SYNTHETIC F12a Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12a Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "R+Q9wlkzNXrJ4a1K03IpWA==",
+          "name": "SYNTHETIC F12a Group",
+          "notes": "attachment merge group",
+          "iconId": 48,
+          "parentId": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "path": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "RxWmY7lYoygzfEYPcRwI5w==",
+            "groupId": "R+Q9wlkzNXrJ4a1K03IpWA==",
+            "groupPath": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+            "title": "SYNTHETIC F12a Attachment Entry",
+            "username": "f12a-user",
+            "url": "https://f12a.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12a"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": true,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12a Attachment Entry",
+            "UserName": "f12a-user",
+            "URL": "https://f12a.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+            "Notes": "attachment-only merge scenario"
+          },
+          "customFields": [],
+          "notes": "attachment-only merge scenario",
+          "attachments": [
+            {
+              "id": "0",
+              "name": "note.txt",
+              "size": 29,
+              "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d"
+            }
+          ],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "RxWmY7lYoygzfEYPcRwI5w==",
+          "title": "SYNTHETIC F12a Attachment Entry",
+          "username": "f12a-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+          "url": "https://f12a.synthetic.example.test"
+        }
+      ]
+    },
+    "local": {
+      "name": "SYNTHETIC F12a Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "name": "SYNTHETIC F12a Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12a Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "R+Q9wlkzNXrJ4a1K03IpWA==",
+          "name": "SYNTHETIC F12a Group",
+          "notes": "attachment merge group",
+          "iconId": 48,
+          "parentId": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "path": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "RxWmY7lYoygzfEYPcRwI5w==",
+            "groupId": "R+Q9wlkzNXrJ4a1K03IpWA==",
+            "groupPath": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+            "title": "SYNTHETIC F12a Attachment Entry",
+            "username": "f12a-user",
+            "url": "https://f12a.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12a"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": true,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12a Attachment Entry",
+            "UserName": "f12a-user",
+            "URL": "https://f12a.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+            "Notes": "attachment-only merge scenario"
+          },
+          "customFields": [],
+          "notes": "attachment-only merge scenario",
+          "attachments": [
+            {
+              "id": "0",
+              "name": "note.txt",
+              "size": 29,
+              "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d"
+            }
+          ],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "RxWmY7lYoygzfEYPcRwI5w==",
+          "title": "SYNTHETIC F12a Attachment Entry",
+          "username": "f12a-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+          "url": "https://f12a.synthetic.example.test"
+        }
+      ]
+    },
+    "remote": {
+      "name": "SYNTHETIC F12a Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "name": "SYNTHETIC F12a Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12a Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "R+Q9wlkzNXrJ4a1K03IpWA==",
+          "name": "SYNTHETIC F12a Group",
+          "notes": "attachment merge group",
+          "iconId": 48,
+          "parentId": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "path": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "RxWmY7lYoygzfEYPcRwI5w==",
+            "groupId": "R+Q9wlkzNXrJ4a1K03IpWA==",
+            "groupPath": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+            "title": "SYNTHETIC F12a Attachment Entry",
+            "username": "f12a-user",
+            "url": "https://f12a.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12a"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": true,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:01:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12a Attachment Entry",
+            "UserName": "f12a-user",
+            "URL": "https://f12a.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+            "Notes": "attachment-only merge scenario"
+          },
+          "customFields": [],
+          "notes": "attachment-only merge scenario",
+          "attachments": [
+            {
+              "id": "0",
+              "name": "note.txt",
+              "size": 29,
+              "sha256": "d7f6b88cdd9a1cb379364cf324294b22eb76967e37263bc8a162843ccfaeced6"
+            }
+          ],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "RxWmY7lYoygzfEYPcRwI5w==",
+          "title": "SYNTHETIC F12a Attachment Entry",
+          "username": "f12a-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+          "url": "https://f12a.synthetic.example.test"
+        }
+      ]
+    }
+  },
+  "oldEngineMerge": {
+    "report": {
+      "addedGroups": 0,
+      "addedEntries": 0,
+      "updatedEntries": 0,
+      "deletedEntries": 0,
+      "preservedHistorySnapshots": 0
+    },
+    "mergedEntryAttachments": [
+      {
+        "id": "0",
+        "name": "note.txt",
+        "size": 29,
+        "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d"
+      }
+    ],
+    "mergedState": {
+      "name": "SYNTHETIC F12a Base Vault",
+      "description": "SYNTHETIC TEST ONLY merge scenario",
+      "format": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "compression": "gzip"
+      },
+      "cryptoSettings": {
+        "version": "4.1",
+        "cipher": "aes256-cbc",
+        "kdf": "argon2id",
+        "kdfIterations": 2,
+        "kdfMemoryKiB": 16384,
+        "kdfParallelism": 2
+      },
+      "recycleBinEnabled": true,
+      "recycleBinId": null,
+      "groups": [
+        {
+          "id": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "name": "SYNTHETIC F12a Base Vault",
+          "notes": "",
+          "iconId": 48,
+          "parentId": null,
+          "path": "SYNTHETIC F12a Base Vault",
+          "isRecycleBin": false,
+          "entryCount": 0
+        },
+        {
+          "id": "R+Q9wlkzNXrJ4a1K03IpWA==",
+          "name": "SYNTHETIC F12a Group",
+          "notes": "attachment merge group",
+          "iconId": 48,
+          "parentId": "+dekKoh8l+dPOhIJcvWVoQ==",
+          "path": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+          "isRecycleBin": false,
+          "entryCount": 1
+        }
+      ],
+      "entries": [
+        {
+          "summary": {
+            "id": "RxWmY7lYoygzfEYPcRwI5w==",
+            "groupId": "R+Q9wlkzNXrJ4a1K03IpWA==",
+            "groupPath": "SYNTHETIC F12a Base Vault / SYNTHETIC F12a Group",
+            "title": "SYNTHETIC F12a Attachment Entry",
+            "username": "f12a-user",
+            "url": "https://f12a.synthetic.example.test",
+            "iconId": 0,
+            "tags": [
+              "synthetic",
+              "f12a"
+            ],
+            "hasPassword": true,
+            "hasTotp": false,
+            "hasAttachments": true,
+            "expires": false,
+            "expiryTime": "2026-01-01T00:00:00.000Z",
+            "isExpired": false,
+            "recycled": false,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "fields": {
+            "Title": "SYNTHETIC F12a Attachment Entry",
+            "UserName": "f12a-user",
+            "URL": "https://f12a.synthetic.example.test",
+            "Password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+            "Notes": "attachment-only merge scenario"
+          },
+          "customFields": [],
+          "notes": "attachment-only merge scenario",
+          "attachments": [
+            {
+              "id": "0",
+              "name": "note.txt",
+              "size": 29,
+              "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d"
+            }
+          ],
+          "history": [],
+          "totp": null
+        }
+      ],
+      "deletedObjects": [],
+      "autofill": [
+        {
+          "id": "RxWmY7lYoygzfEYPcRwI5w==",
+          "title": "SYNTHETIC F12a Attachment Entry",
+          "username": "f12a-user",
+          "password": "SYNTHETIC-TEST-ONLY-F12A-PASSWORD",
+          "url": "https://f12a.synthetic.example.test"
+        }
+      ]
+    }
+  },
+  "expectedNewBehavior": {
+    "defectId": "F7",
+    "updatedEntries": 1,
+    "currentAttachment": {
+      "name": "note.txt",
+      "sha256": "d7f6b88cdd9a1cb379364cf324294b22eb76967e37263bc8a162843ccfaeced6"
+    },
+    "oldAttachmentArchived": {
+      "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d",
+      "inHistoryOrPreservedBinaries": true
+    },
+    "assertions": [
+      "merge 后条目 RxWmY7lYoygzfEYPcRwI5w== 当前附件 note.txt 的 sha256 === d7f6b88cdd9a1cb379364cf324294b22eb76967e37263bc8a162843ccfaeced6",
+      "远端仅附件变更必须被检测并应用（不能因 String/Tags 相同而跳过）",
+      "旧附件内容 sha256=54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d 必须被保留（归档/引用仍有效）"
+    ]
+  }
+}

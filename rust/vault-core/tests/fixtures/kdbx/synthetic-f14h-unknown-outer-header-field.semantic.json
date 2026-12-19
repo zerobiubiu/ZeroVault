@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14h",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14h-unknown-outer-header-field.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "ok",
+  "unknownHeaderField": {
+    "id": 127,
+    "dataHex": "53594e54",
+    "dataAscii": "SYNT"
+  },
+  "oldEnginePreservedUnknownHeaderOnWrite": false,
+  "semantic": {
+    "name": "SYNTHETIC F01 Full Feature Vault",
+    "description": "SYNTHETIC TEST ONLY — not real credentials",
+    "format": {
+      "version": "4.1",
+      "cipher": "aes256-cbc",
+      "kdf": "argon2id",
+      "compression": "gzip"
+    },
+    "cryptoSettings": {
+      "version": "4.1",
+      "cipher": "aes256-cbc",
+      "kdf": "argon2id",
+      "kdfIterations": 2,
+      "kdfMemoryKiB": 16384,
+      "kdfParallelism": 2
+    },
+    "recycleBinEnabled": true,
+    "recycleBinId": "rC9BrluEQkj5QUzziwGrgg==",
+    "groups": [
+      {
+        "id": "foF+HXTRP2340xYSFsYkUw==",
+        "name": "SYNTHETIC F01 Full Feature Vault",
+        "notes": "",
+        "iconId": 48,
+        "parentId": null,
+        "path": "SYNTHETIC F01 Full Feature Vault",
+        "isRecycleBin": false,
+        "entryCount": 0
+      },
+      {
+        "id": "FnR/00jWM6EWFfqFZ14LKw==",
+        "name": "SYNTHETIC Work Group",
+        "notes": "synthetic work group",
+        "iconId": 49,
+        "parentId": "foF+HXTRP2340xYSFsYkUw==",
+        "path": "SYNTHETIC F01 Full Feature Vault / SYNTHETIC Work Group",
+        "isRecycleBin": false,
+        "entryCount": 2
+      },
+      {
+        "id": "tK16pcgY7mcFVsO35iQabw==",
+        "name": "SYNTHETIC Nested Group",
+        "notes": "synthetic nested group",
+        "iconId": 48,
+        "parentId": "FnR/00jWM6EWFfqFZ14LKw==",
+        "path": "SYNTHETIC F01 Full Feature Vault / SYNTHETIC Work Group / SYNTHETIC Nested Group",
+        "isRecycleBin": false,
+        "entryCount": 1
+      },
+      {
+        "id": "rC9BrluEQkj5QUzziwGrgg==",
+        "name": "回收站",
+        "notes": "",
+        "iconId": 43,
+        "parentId": "foF+HXTRP2340xYSFsYkUw==",
+        "path": "SYNTHETIC F01 Full Feature Vault / 回收站",
+        "isRecycleBin": true,
+        "entryCount": 1
+      }
+    ],
+    "entries": [
+      {
+        "summary": {
+          "id": "pro7e3MVmQN3qdS25nsMwg==",
+          "groupId": "FnR/00jWM6EWFfqFZ14LKw==",
+          "groupPath": "SYNTHETIC F01 Full Feature Vault / SYNTHETIC Work Group",
+          "title": "Primary Synthetic Entry",
+          "username": "primary-user",
+          "url": "https://primary.synthetic.example.test/login",
+          "iconId": 1,
+          "tags": [
+            "synthetic",
+            "work"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:00.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:00.000Z"
+        },
+        "fields": {
+          "Title": "Primary Synthetic Entry",
+          "UserName": "primary-user",
+          "URL": "https://primary.synthetic.example.test/login",
+          "Password": "SYNTHETIC-TEST-ONLY-F01-PRIMARY",
+          "Notes": "synthetic primary notes"
+        },
+        "customFields": [
+          {
+            "key": "RecoveryCode",
+            "protected": true,
+            "value": "SYNTHETIC-RECOVERY-CODE-0001"
+          },
+          {
+            "key": "Org",
+            "protected": false,
+            "value": "SYNTHETIC-ORG"
+          },
+          {
+            "key": "KP2A_URL_1",
+            "protected": false,
+            "value": "https://alt.synthetic.example.test/login"
+          },
+          {
+            "key": "AndroidApp",
+            "protected": false,
+            "value": "androidapp://com.example.synthetic.app"
+          }
+        ],
+        "notes": "synthetic primary notes",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      },
+      {
+        "summary": {
+          "id": "g3u2AHcPYZX+92e0lZgH7Q==",
+          "groupId": "FnR/00jWM6EWFfqFZ14LKw==",
+          "groupPath": "SYNTHETIC F01 Full Feature Vault / SYNTHETIC Work Group",
+          "title": "Steam Synthetic Entry",
+          "username": "steam-assistant-user",
+          "url": "https://store.steampowered.com",
+          "iconId": 0,
+          "tags": [
+            "synthetic",
+            "steam"
+          ],
+          "hasPassword": true,
+          "hasTotp": true,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:05.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:05.000Z",
+          "modifiedAt": "2026-01-01T00:00:05.000Z"
+        },
+        "fields": {
+          "Title": "Steam Synthetic Entry",
+          "UserName": "steam-assistant-user",
+          "URL": "https://store.steampowered.com",
+          "Password": "SYNTHETIC-TEST-ONLY-F01-STEAM",
+          "Notes": "synthetic Steam Guard entry"
+        },
+        "customFields": [
+          {
+            "key": "otp",
+            "protected": true,
+            "value": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&encoder=steam"
+          }
+        ],
+        "notes": "synthetic Steam Guard entry",
+        "attachments": [],
+        "history": [],
+        "totp": {
+          "secretB64": "SGVsbG8h3q2+7w==",
+          "algorithm": "SHA1",
+          "digits": 5,
+          "period": 30,
+          "encoder": "steam",
+          "issuer": "Steam",
+          "account": "alice",
+          "atMs": 1767225600000,
+          "code": "TDBRV",
+          "remainingSeconds": 30
+        }
+      },
+      {
+        "summary": {
+          "id": "0ZdjvVuEFD2/BGTTcj8vKQ==",
+          "groupId": "tK16pcgY7mcFVsO35iQabw==",
+          "groupPath": "SYNTHETIC F01 Full Feature Vault / SYNTHETIC Work Group / SYNTHETIC Nested Group",
+          "title": "Rich Synthetic Entry",
+          "username": "rich-user",
+          "url": "https://rich.synthetic.example.test",
+          "iconId": 0,
+          "tags": [
+            "synthetic",
+            "rich"
+          ],
+          "hasPassword": true,
+          "hasTotp": true,
+          "hasAttachments": true,
+          "expires": true,
+          "expiryTime": "2030-05-01T23:59:59.000Z",
+          "isExpired": false,
+          "recycled": false,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "modifiedAt": "2026-01-01T00:00:05.000Z"
+        },
+        "fields": {
+          "Title": "Rich Synthetic Entry",
+          "UserName": "rich-user",
+          "URL": "https://rich.synthetic.example.test",
+          "Password": "SYNTHETIC-TEST-ONLY-F01-RICH-NEW",
+          "Notes": "rich synthetic notes updated"
+        },
+        "customFields": [
+          {
+            "key": "otp",
+            "protected": true,
+            "value": "otpauth://totp/Synthetic:rich?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic&algorithm=SHA1&digits=6&period=30"
+          },
+          {
+            "key": "RefToPrimary",
+            "protected": false,
+            "value": "primary-user"
+          },
+          {
+            "key": "SecretToken",
+            "protected": true,
+            "value": "SYNTHETIC-SECRET-TOKEN-0002"
+          }
+        ],
+        "notes": "rich synthetic notes updated",
+        "attachments": [
+          {
+            "id": "0",
+            "name": "synthetic-note.txt",
+            "size": 27,
+            "sha256": "cafef0b5b547022b40660b08630025de6ebf2e023104efc55c87f03dac208eee"
+          }
+        ],
+        "history": [
+          {
+            "index": 0,
+            "title": "Rich Synthetic Entry",
+            "username": "rich-user",
+            "url": "https://rich.synthetic.example.test",
+            "password": "SYNTHETIC-TEST-ONLY-F01-RICH-OLD",
+            "notes": "rich synthetic notes old",
+            "customFields": [
+              {
+                "key": "otp",
+                "value": "otpauth://totp/Synthetic:rich?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic&algorithm=SHA1&digits=6&period=30",
+                "protected": true
+              },
+              {
+                "key": "RefToPrimary",
+                "value": "{REF:U@T:Primary Synthetic Entry}",
+                "protected": false
+              },
+              {
+                "key": "SecretToken",
+                "value": "SYNTHETIC-SECRET-TOKEN-0002",
+                "protected": true
+              }
+            ],
+            "modifiedAt": "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        "totp": {
+          "secretB64": "SGVsbG8h3q2+7w==",
+          "algorithm": "SHA1",
+          "digits": 6,
+          "period": 30,
+          "encoder": "default",
+          "issuer": "Synthetic",
+          "account": "rich",
+          "atMs": 1767225600000,
+          "code": "260025",
+          "remainingSeconds": 30
+        }
+      },
+      {
+        "summary": {
+          "id": "QIEZ2h2n16igmuBUy7rzug==",
+          "groupId": "rC9BrluEQkj5QUzziwGrgg==",
+          "groupPath": "SYNTHETIC F01 Full Feature Vault / 回收站",
+          "title": "Recycle Synthetic Entry",
+          "username": "recycle-user",
+          "url": "https://recycle.synthetic.example.test",
+          "iconId": 0,
+          "tags": [
+            "synthetic",
+            "recycle"
+          ],
+          "hasPassword": true,
+          "hasTotp": false,
+          "hasAttachments": false,
+          "expires": false,
+          "expiryTime": "2026-01-01T00:00:06.000Z",
+          "isExpired": false,
+          "recycled": true,
+          "createdAt": "2026-01-01T00:00:06.000Z",
+          "modifiedAt": "2026-01-01T00:00:06.000Z"
+        },
+        "fields": {
+          "Title": "Recycle Synthetic Entry",
+          "UserName": "recycle-user",
+          "URL": "https://recycle.synthetic.example.test",
+          "Password": "SYNTHETIC-TEST-ONLY-F01-RECYCLE",
+          "Notes": "synthetic recycle entry"
+        },
+        "customFields": [],
+        "notes": "synthetic recycle entry",
+        "attachments": [],
+        "history": [],
+        "totp": null
+      }
+    ],
+    "deletedObjects": [
+      {
+        "uuid": "n6NmR7wwpZJs5EOtCSiD7A==",
+        "deletionTime": "2026-01-01T00:00:07.000Z"
+      }
+    ],
+    "autofill": [
+      {
+        "id": "0ZdjvVuEFD2/BGTTcj8vKQ==",
+        "title": "Rich Synthetic Entry",
+        "username": "rich-user",
+        "password": "SYNTHETIC-TEST-ONLY-F01-RICH-NEW",
+        "url": "https://rich.synthetic.example.test",
+        "totpUri": "otpauth://totp/Synthetic%3Arich?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic"
+      },
+      {
+        "id": "pro7e3MVmQN3qdS25nsMwg==",
+        "title": "Primary Synthetic Entry",
+        "username": "primary-user",
+        "password": "SYNTHETIC-TEST-ONLY-F01-PRIMARY",
+        "url": "https://primary.synthetic.example.test/login",
+        "urls": [
+          "https://alt.synthetic.example.test/login",
+          "androidapp://com.example.synthetic.app"
+        ]
+      },
+      {
+        "id": "g3u2AHcPYZX+92e0lZgH7Q==",
+        "title": "Steam Synthetic Entry",
+        "username": "steam-assistant-user",
+        "password": "SYNTHETIC-TEST-ONLY-F01-STEAM",
+        "url": "https://store.steampowered.com",
+        "totpUri": "otpauth://totp/Steam%3Aalice?secret=JBSWY3DPEHPK3PXP&issuer=Steam&encoder=steam"
+      }
+    ]
+  }
+}

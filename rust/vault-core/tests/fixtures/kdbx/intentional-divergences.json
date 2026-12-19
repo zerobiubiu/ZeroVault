@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "status": "accepted-for-stage-1",
+  "fixtureRoot": "rust/vault-core/tests/fixtures/kdbx",
+  "note": "本清单记录相对旧 TS 引擎的有意行为修复；除本清单明确列出的差异外，阶段 1 Rust 引擎必须与旧语义基准逐字段一致。旧引擎观察值由阶段 0 导出脚本实际执行捕获（或按标注为代码路径推演+夹具构造）。",
+  "divergences": [
+    {
+      "id": "D01",
+      "defectId": "F7",
+      "title": "仅附件变更的远端条目必须被合并",
+      "fixtures": [
+        "F12a"
+      ],
+      "oldEngineObserved": {
+        "report": {
+          "addedGroups": 0,
+          "addedEntries": 0,
+          "updatedEntries": 0,
+          "deletedEntries": 0,
+          "preservedHistorySnapshots": 0
+        },
+        "mergedEntryAttachments": [
+          {
+            "id": "0",
+            "name": "note.txt",
+            "size": 29,
+            "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d"
+          }
+        ],
+        "note": "isEntryContentEqual 仅比较 String/Tags，附件变更被判定相等而跳过；updatedEntries=0。"
+      },
+      "expectedNewBehavior": {
+        "defectId": "F7",
+        "updatedEntries": 1,
+        "currentAttachment": {
+          "name": "note.txt",
+          "sha256": "d7f6b88cdd9a1cb379364cf324294b22eb76967e37263bc8a162843ccfaeced6"
+        },
+        "oldAttachmentArchived": {
+          "sha256": "54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d",
+          "inHistoryOrPreservedBinaries": true
+        },
+        "assertions": [
+          "merge 后条目 RxWmY7lYoygzfEYPcRwI5w== 当前附件 note.txt 的 sha256 === d7f6b88cdd9a1cb379364cf324294b22eb76967e37263bc8a162843ccfaeced6",
+          "远端仅附件变更必须被检测并应用（不能因 String/Tags 相同而跳过）",
+          "旧附件内容 sha256=54be69a280dc7fc9ed4362d5b20feb6af39eb37ee04ac5106d26f88cc3c0d85d 必须被保留（归档/引用仍有效）"
+        ]
+      },
+      "verification": "阶段 1 Rust 加载 F12a local/remote，merge 后断言当前附件 sha256 为新值且旧附件内容保留；报告 updatedEntries=1。"
+    },
+    {
+      "id": "D02",
+      "defectId": "F7",
+      "title": "远端分组永久删除墓碑必须同步删除本地分组",
+      "fixtures": [
+        "F12b"
+      ],
+      "oldEngineObserved": {
+        "report": {
+          "addedGroups": 0,
+          "addedEntries": 0,
+          "updatedEntries": 0,
+          "deletedEntries": 1,
+          "preservedHistorySnapshots": 0
+        },
+        "mergedGroupStillPresent": true,
+        "mergedGroupName": "SYNTHETIC F12b Group",
+        "mergedEntryStillPresent": false
+      },
+      "expectedNewBehavior": {
+        "defectId": "F7",
+        "groupAbsentIds": [
+          "q+6yhoQO116zc3ER8C5gdQ=="
+        ],
+        "entryAbsentIds": [
+          "mhWO1GmFz4Md+fQxb0B7Pw=="
+        ],
+        "deletedEntriesAtLeast": 1,
+        "assertions": [
+          "merge 后本地不得再包含分组 q+6yhoQO116zc3ER8C5gdQ==（远端永久删除墓碑时间晚于本地分组修改时间）",
+          "merge 后条目 mhWO1GmFz4Md+fQxb0B7Pw== 必须被删除"
+        ]
+      },
+      "verification": "阶段 1 Rust 加载 F12b local/remote，merge 后断言组与条目均被删除且墓碑保留。"
+    },
+    {
+      "id": "D03",
+      "defectId": "F7",
+      "title": "已存在分组名称/备注/图标的远端更新必须合并",
+      "fixtures": [
+        "F12c"
+      ],
+      "oldEngineObserved": {
+        "report": {
+          "addedGroups": 0,
+          "addedEntries": 0,
+          "updatedEntries": 0,
+          "deletedEntries": 0,
+          "preservedHistorySnapshots": 0
+        },
+        "mergedGroupName": "SYNTHETIC F12c Group Old Name",
+        "mergedGroupNotes": "old group notes",
+        "mergedGroupIconId": 48
+      },
+      "expectedNewBehavior": {
+        "defectId": "F7",
+        "group": {
+          "id": "fPYjVpIRTsXipzNO45vaIA==",
+          "name": "SYNTHETIC F12c Group Renamed",
+          "notes": "updated group notes",
+          "iconId": 49
+        },
+        "assertions": [
+          "merge 后分组 fPYjVpIRTsXipzNO45vaIA== 名称必须更新为 SYNTHETIC F12c Group Renamed",
+          "merge 后分组备注与图标必须更新 (updated group notes / 49)"
+        ]
+      },
+      "verification": "阶段 1 Rust 加载 F12c local/remote，merge 后断言组名、备注、iconId 更新为远端值。"
+    },
+    {
+      "id": "D04",
+      "defectId": "F9",
+      "title": "KDBX 3.1→4.1 升级必须重映射 History 内附件 Ref",
+      "fixtures": [
+        "F12d"
+      ],
+      "oldEngineObserved": {
+        "note": "由夹具构造保证：升级前 Meta/Binaries 仅有旧 ID=1，当前条目与 History 均 Ref=1；旧 upgradeKdbx31To41 的 remapRefs 只遍历当前 Entry（不进入 History），映射 oldID 1→newIdx 0 后 History Ref 仍为 1，而 binaries4 仅 1 项。旧 VaultModel API 不暴露历史附件，故此处按代码路径+夹具构造记录。"
+      },
+      "expectedNewBehavior": {
+        "afterUpgradeTo41": {
+          "allHistoryAttachmentRefsValidWithinBinaries4": true,
+          "historyEntryAttachmentRefs": [
+            "0"
+          ],
+          "currentEntryAttachmentRefs": [
+            "0"
+          ],
+          "currentAttachmentDataSha256": "493d065cd017daf421e7e2deb0d4ceaca08900eb4cbbe6a3c74c3acac29ef1e2"
+        }
+      },
+      "verification": "阶段 1 Rust 加载 F12d，执行 3.1→4.1 升级后检查序列化 XML 中 History Binary Ref 解析到有效 binaries4 索引且附件字节未丢失。"
+    },
+    {
+      "id": "D05",
+      "defectId": "F8",
+      "title": "永久删除条目/分组后必须回收 KDBX4 binaries4 孤儿附件",
+      "fixtures": [],
+      "status": "unit-test-required-in-stage-1",
+      "oldEngineObserved": {
+        "note": "旧 deleteEntry/deleteGroup/emptyRecycleBin 不清理 binaries4；阶段 0 未单独生成二进制夹具（VaultModel 不暴露 binaries4 计数），由阶段 1 Rust 单元测试覆盖：创建带附件条目→永久删除→序列化后 binaries4 无孤儿。"
+      },
+      "expectedNewBehavior": {
+        "orphanBinaries4CountAfterPermanentDelete": 0
+      },
+      "verification": "阶段 1 Rust 单元测试 + 写回后旧 TS 可加载验证。"
+    },
+    {
+      "id": "D06",
+      "defectId": "F10",
+      "title": "未知外层头字段读取容错且写回时保留",
+      "fixtures": [
+        "F14h"
+      ],
+      "oldEngineObserved": {
+        "loadAccepted": true,
+        "preservedUnknownFieldOnWrite": false,
+        "note": "旧 TS 读取时忽略未知字段 id=0x7f；再次序列化后外层头不再包含 0x7f（可由旧导出脚本复现）。"
+      },
+      "expectedNewBehavior": {
+        "loadAccepted": true,
+        "unknownOuterHeaderFieldsPreservedOnWrite": true,
+        "field": {
+          "id": 127,
+          "dataHex": "53594e54"
+        }
+      },
+      "verification": "阶段 1 Rust 加载 F14h 后 serialize，解析新外层头断言字段 id=0x7f 及其 4 字节数据仍然存在且头哈希/HMAC 有效。"
+    },
+    {
+      "id": "D07",
+      "defectId": "F10",
+      "title": "加载/保存资源上限与 KDF 参数边界校验一致；极大时间戳返回受控错误",
+      "fixtures": [],
+      "status": "unit-test-required-in-stage-1",
+      "oldEngineObserved": {
+        "note": "旧 serialize 不检查 64 MiB 输出上限；createVault 不校验 KDF 参数范围；parseKdbxTime 对极大 int64 秒可能抛 RangeError。阶段 0 未生成对应二进制夹具，由阶段 1 Rust 单元测试覆盖。"
+      },
+      "expectedNewBehavior": {
+        "serializeRejectsOver64MiB": true,
+        "createVaultRejectsOutOfRangeKdf": true,
+        "extremeTimestampReturnsControlledError": true
+      },
+      "verification": "阶段 1 Rust 单元测试（含 F14f 超限 KDF 负例对照）。"
+    }
+  ]
+}

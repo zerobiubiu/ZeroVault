@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14c",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14c-tamper-header-hmac.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "error",
+  "expectedError": {
+    "code": "INVALID_CREDENTIALS",
+    "name": "VaultError"
+  },
+  "actualOldEngineError": {
+    "name": "VaultError",
+    "code": "INVALID_CREDENTIALS",
+    "message": "主密码或密钥文件不正确（头 HMAC 认证失败）。"
+  }
+}

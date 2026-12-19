@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "F14f",
+  "familyId": "F14",
+  "synthetic": true,
+  "source": "old-ts-engine-derived",
+  "fixtureFile": "synthetic-f14f-overlimit-kdf-memory.kdbx",
+  "credentials": {
+    "passwordMode": "password",
+    "password": "SYNTHETIC-TEST-ONLY-F01-MASTER-PASSWORD",
+    "keyFile": "synthetic-f01-keyfile-v2.keyx"
+  },
+  "outcome": "error",
+  "expectedError": {
+    "code": "RESOURCE_LIMIT",
+    "name": "VaultError"
+  },
+  "actualOldEngineError": {
+    "name": "VaultError",
+    "code": "RESOURCE_LIMIT",
+    "message": "Argon2 参数超出设备安全上限。"
+  }
+}

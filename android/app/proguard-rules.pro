@@ -1,34 +1,32 @@
-# ZeroVault R8 / ProGuard 正式发布混淆与保留规则
+# ZeroVault R8 / ProGuard 正式发布规则（0.8.0）
 
-# 1. 保留 React Native 原生模块桥接包、@ReactMethod 与 JNI 签名
--keep class com.zerovault.app.ZeroVaultPackage { *; }
+# 入口组件与系统 Service
 -keep class com.zerovault.app.MainApplication { *; }
 -keep class com.zerovault.app.MainActivity { *; }
--keepclassmembers class com.zerovault.app.** {
-    @com.facebook.react.bridge.ReactMethod <methods>;
-}
--keep class com.zerovault.app.crypto.NativeArgon2 {
-    native <methods>;
-}
+-keep class com.zerovault.app.autofill.** { *; }
+-keep class com.zerovault.app.qr.** { *; }
 
-# 2. 保留 Android 系统组件（AutofillService、认证页与二维码扫描页）
--keep class com.zerovault.app.autofill.ZeroVaultAutofillService { *; }
--keep class com.zerovault.app.autofill.AutofillAuthActivity { *; }
--keep class com.zerovault.app.qr.QrScannerActivity { *; }
+# UniFFI 绑定通过 JNA 反射调用 Rust 动态库
+-keep class uniffi.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
+-dontwarn org.jetbrains.annotations.**
 
-# 5. 保留 CameraX 与 ZXing QR 核心类
--keep class androidx.camera.** { *; }
+# AndroidX Biometric 使用 CryptoObject 反射与 Provider 接口
+-keep class androidx.biometric.** { *; }
+-keep interface androidx.biometric.** { *; }
+
+# CameraX / ZXing QR 扫描组件
+-keep class androidx.camera.core.** { *; }
+-keep class androidx.camera.camera2.** { *; }
+-keep class androidx.camera.lifecycle.** { *; }
+-keep class androidx.camera.view.** { *; }
 -dontwarn androidx.camera.**
 -keep class com.google.zxing.qrcode.** { *; }
 
-# 3. 保留 BouncyCastle 与 OkHttp 反射/加密提供者必需类
--keep class org.bouncycastle.crypto.** { *; }
--dontwarn org.bouncycastle.**
+# OkHttp / Conscrypt
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn javax.annotation.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
-
-# 4. 保留 AndroidX Autofill Inline UI 绑定类
--keep class androidx.autofill.inline.** { *; }

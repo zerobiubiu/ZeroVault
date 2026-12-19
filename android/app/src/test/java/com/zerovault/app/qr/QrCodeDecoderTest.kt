@@ -33,4 +33,21 @@ class QrCodeDecoderTest {
     val invertedYuv = renderQrToYuvLuminance(uri, 256, invert = true)
     assertEquals(uri, QrCodeDecoder.decodeYuvLuminance(invertedYuv, 256, 256))
   }
+
+  @Test
+  fun decodesRotatedYuvFramesUsingReusableBuffer() {
+    val uri = "otpauth://totp/Rotate:alice?secret=JBSWY3DPEHPK3PXP&issuer=Rotate"
+    val size = 200
+    val upright = renderQrToYuvLuminance(uri, size, invert = false)
+    // 生成一个顺时针旋转 90 度的帧（宽高互换）模拟摄像头旋转输入
+    val rotated90 = ByteArray(size * size)
+    for (y in 0 until size) {
+      for (x in 0 until size) {
+        rotated90[x * size + (size - 1 - y)] = upright[y * size + x]
+      }
+    }
+    // rotated90 是原始画面顺时针 90°；要恢复 upright 需逆时针 90°（即顺时针 270°）
+    val reuse = ByteArray(size * size)
+    assertEquals(uri, QrCodeDecoder.decodeYuvLuminance(rotated90, size, size, rotationDegrees = 270, rotationBuffer = reuse))
+  }
 }

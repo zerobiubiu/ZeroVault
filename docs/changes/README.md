@@ -23,3 +23,6 @@
 | [0015-fix-borderless-ripple-background.md](0015-fix-borderless-ripple-background.md) | 已执行 | `0.4.0` | 修复 borderless 波纹覆盖 Pressable 背景色导致新建 FAB 模糊、选中筛选胶囊不可见 |
 | [0016-fix-cold-start-profiles-and-native-prefs-bridge.md](0016-fix-cold-start-profiles-and-native-prefs-bridge.md) | 已执行 | `0.4.1` | 修复原生偏好桥参数错配导致冷启动已有连接消失、重配后出现两个连接 |
 | [0017-ui-ux-polish-autofill-sync-and-feature-expansion.md](0017-ui-ux-polish-autofill-sync-and-feature-expansion.md) | 已执行 | `0.7.0` | 全量落地设计方案 0002（Phase 1 设计系统 2.1 与全端 UI 精修、Phase 2 Autofill/墓碑同步与底层释放、Phase 3 导入/批量/安全策略/国际化） |
+| [0018-stage1-rust-core-and-uniffi.md](0018-stage1-rust-core-and-uniffi.md) | 已执行（阶段 1 已验收） | `0.7.0`（未递增） | 阶段 1：`rust/vault-core` + `rust/vault-ffi`、KDBX/安全/业务域核心、UniFFI Android 绑定与 `cargo-ndk` 4 ABI Gradle 接入 |
+| [0019-stage2-native-android-decoupling.md](0019-stage2-native-android-decoupling.md) | 已执行（自动测试通过；系统级回填待补，待验收） | `0.7.0`（未递增） | 阶段 2：原生 Kotlin 系统层解耦与原位继承 PoC（会话/Keystore/迁移/SAF/Autofill/WebDAV/QR、复核修正与 JVM+仪器化验证） |
+| [0020-stage3-compose-ui-and-stage4-cutover.md](0020-stage3-compose-ui-and-stage4-cutover.md) | 已实现，待负责人验收 | `0.8.0` | 阶段 3 Compose 13 屏与领域 ViewModel；阶段 4 清除 RN/JS/TS/C 旧代码与 BouncyCastle、R8/ABI、CI 与强制正式签名门禁、体积与验证记录 |

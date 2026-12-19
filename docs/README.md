@@ -9,7 +9,15 @@
 | 文档 | 类型 | 状态 | 概览 |
 | --- | --- | --- | --- |
 | [架构目录索引](architecture/README.md) | 索引 | 有效 | 架构文档清单、代码入口与依赖地图 |
-| [0001-系统架构与十步规划](architecture/0001-system-architecture.md) | 架构说明 | 有效 | 范围、用例、规则归属、职责划分、依赖边界与变更局部性模拟 |
+| [0002-当前系统架构（Jetpack Compose + Rust Core）](architecture/0002-current-architecture.md) | 架构说明 | 有效 | 当前 Compose UI + Kotlin 系统层 + Rust `vault-core`/`vault-ffi` 分层、规则归属、依赖方向、构建签名与残余风险 |
+| [0001-系统架构与十步规划](architecture/0001-system-architecture.md) | 架构说明 | 已过期（历史） | v0.7.0 及之前 React Native + TypeScript 架构；由 0002 替代 |
+
+### 架构重构 (`docs/refactor/`)
+
+| 文档 | 类型 | 状态 | 概览 |
+| --- | --- | --- | --- |
+| [重构蓝图目录索引](refactor/README.md) | 索引 | 有效 | 持续维护的重构蓝图与阶段进度索引 |
+| [Compose + Rust Core (UniFFI) 重构迁移蓝图](refactor/compose-rust-migration.md) | 重构蓝图 / 进度清单 | 有效（阶段 0/1 已验收；阶段 2 部分通过待验收；阶段 3/4 已实现，待逐屏验收） | 13 屏功能映射、17 组件去向、旧私有存储/Keystore v1/v2 信封规范、签名升级边界、P0/P1 修复阶段归属、基准语料方案与实际执行记录、阶段 0–4 门禁与各阶段验证记录 |
 
 ### 产品与 UI/UX 设计 (`docs/design/`)
 
@@ -24,7 +32,8 @@
 | 文档 | 类型 | 状态 | 概览 |
 | --- | --- | --- | --- |
 | [决策目录索引](decisions/README.md) | 索引 | 有效 | 架构决策记录（ADR）清单与演进关系 |
-| [0001-技术栈与安全边界决策](decisions/0001-tech-stack-and-security-boundary.md) | 架构决策 | 已执行 | React Native 裸工程、自主 KDBX + 原生加密、Keystore 硬件生物识别与 WebDAV 安全边界 |
+| [0001-技术栈与安全边界决策](decisions/0001-tech-stack-and-security-boundary.md) | 架构决策 | 已执行（运行时路线由 ADR-0002 替代） | React Native 裸工程、自主 KDBX + 原生加密、Keystore 硬件生物识别与 WebDAV 安全边界 |
+| [0002-Jetpack Compose + Rust Core（UniFFI）](decisions/0002-compose-rust-core.md) | 架构决策 | 已执行 | Android 原生 Compose、Rust `vault-core`/`vault-ffi`、原位兼容、R8/ABI 与 CI 签名门禁 |
 
 ### 变更记录 (`docs/changes/`)
 
@@ -48,13 +57,16 @@
 | [0015-0.4.0 修复 borderless 波纹导致按钮背景丢失](changes/0015-fix-borderless-ripple-background.md) | 变更记录 | 已执行 | 移除自绘背景 Pressable 的 borderless 波纹，恢复新建 FAB 与筛选胶囊实心背景 |
 | [0016-0.4.1 修复冷启动已有连接消失与重复配置](changes/0016-fix-cold-start-profiles-and-native-prefs-bridge.md) | 变更记录 | 已执行 | 修正原生偏好桥参数签名与初始化顺序，冷启动保留既有 WebDAV / 本地连接 |
 | [0017-0.7.0 UI/UX 深度精修、自动填充与同步闭环及全功能扩展](changes/0017-ui-ux-polish-autofill-sync-and-feature-expansion.md) | 变更记录 | 已执行 | 全量落地设计方案 0002 三阶段：设计系统 2.1 与全端精修、Autofill/墓碑同步闭环、数据导入/批量管理/内存附件预览/熄屏即锁/国际化 |
+| [0018-阶段 1 Rust Core（vault-core/vault-ffi）与 UniFFI 管线](changes/0018-stage1-rust-core-and-uniffi.md) | 变更记录 | 已执行（阶段 1 已验收） | Rust workspace 实现 KDBX/安全/业务域核心与 F7–F11/F14 修复、UniFFI 契约与 64KB 流式接口、Android cargo-ndk 4 ABI 与 Kotlin 绑定编译闭环 |
+| [0019-阶段 2 Kotlin 原生系统层解耦与原位继承 PoC](changes/0019-stage2-native-android-decoupling.md) | 变更记录 | 已执行（自动测试通过；系统级回填待补，待验收） | 原生会话/自动锁库、Keystore 原位兼容、schemaVersion 迁移、SAF 分块与备份中止、Autofill 直连 Rust、WebDAV 分步同步、QR 缓冲优化、复核修正及 50 单测/5 仪器化测试 |
+| [0020-阶段 3 Compose UI 与阶段 4 清场收口](changes/0020-stage3-compose-ui-and-stage4-cutover.md) | 变更记录 | 已实现，待负责人验收 | Compose 13 屏与领域 ViewModel、彻底移除 RN/JS/TS/C 旧代码与 BouncyCastle、R8/ABI（真 arm64 过滤）、CI/签名门禁、52 单测/7 仪器化与 4.94 MB arm64 Release 验证 |
 
 ### 问题排查 (`docs/troubleshooting/`)
 
 | 文档 | 类型 | 状态 | 概览 |
 | --- | --- | --- | --- |
 | [排查目录索引](troubleshooting/README.md) | 索引 | 有效 | 长期可复现环境、构建与安全问题的排查记录 |
-| [0001-真机安装 Debug APK 报错与 Hermes 运行时排查](troubleshooting/0001-android-release-and-hermes-runtime.md) | 排查记录 | 已执行 | Debug APK 缺 JS Bundle、Hermes 缺 TextEncoder/TextDecoder 及 URL/fetch 兼容根因与修复 |
+| [0001-真机安装 Debug APK 报错与 Hermes 运行时排查](troubleshooting/0001-android-release-and-hermes-runtime.md) | 排查记录 | 已过期（历史；RN/Hermes 已移除） | Debug APK 缺 JS Bundle、Hermes 缺 TextEncoder/TextDecoder 及 URL/fetch 兼容根因与修复 |
 
 ### 文档视觉资源 (`docs/assets/`)
 
@@ -64,13 +76,13 @@
 
 ### 根目录核心文档
 
-- [AGENTS.md](../AGENTS.md)：项目级执行规则（Git、版本、Bun、安全约束）
+- [AGENTS.md](../AGENTS.md)：项目级执行规则（Git、版本、Gradle/Rust、安全约束）
 - [CHANGELOG.md](../CHANGELOG.md)：语义化版本变更日志
 - [DESIGN.md](../DESIGN.md)：视觉规范与双层设计令牌手册
 
 ## 文档规范
 
-1. **存放与命名**：全部项目文档统一归档于 `docs/` 下对应类型子目录（`architecture/`、`design/`、`decisions/`、`changes/`、`troubleshooting/`），不混放业务代码。
+1. **存放与命名**：全部项目文档统一归档于 `docs/` 下对应类型子目录（`architecture/`、`refactor/`、`design/`、`decisions/`、`changes/`、`troubleshooting/`），不混放业务代码。
 2. **局部编号**：每个分类子目录内独立从 `0001-` 递增编号；持续维护的现状文档与目录索引使用固定文件名（如 `README.md`）。
 3. **元数据**：编号文档头部必须声明 `状态`、`影响范围`、`前置文档`、`替代文档`、`生效版本`。
 4. **状态枚举**：`已执行`（定稿，不可修改）/ `有效`（持续维护的现状文档）/ `待执行` / `参考` / `已过期` / `已废弃`。

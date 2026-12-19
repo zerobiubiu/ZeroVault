@@ -28,16 +28,25 @@ import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.zerovault.app.R
+import com.zerovault.app.core.NativeCoreProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * ZeroVault Android 系统级自动填充服务（API 26+，支持 Android 11+ 输入法候选条 Inline Autofill）：
- * - 仅对通过包名 + 签名白名单校验的受信任浏览器采信 webDomain/webScheme；
+ * ZeroVault Android 系统级自动填充服务（API 26+，支持 Android 11+ Inline Suggestions）：
+ * - 后台协程直接查询进程内 Rust VaultSession，绝不在系统回调线程阻塞或读取全库快照；
+ * - 仅对通过包名 + 签名 SHA-256 指纹白名单校验的受信任浏览器采信 webDomain/webScheme；
  * - 过滤不可见（蜜罐）输入框，隔离跨源 iframe 混合表单；
- * - Android 11+ 自动构建 InlinePresentation 呈现至 Gboard/系统输入法候选条，同时兼容下拉框回退；
- * - 响应 cancellationSignal；保存凭据时不裁剪密码首尾空格。
+ * - 锁态回填由原生 AutofillAuthActivity 完成，不拉起任何 React Native 组件。
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class ZeroVaultAutofillService : AutofillService() {
+
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   internal data class ParsedForm(
     val packageName: String?,
@@ -170,15 +179,74 @@ class ZeroVaultAutofillService : AutofillService() {
       )
     }
 
-    internal fun buildUnlockedFillResponse(
+    /** 锁态响应：仅返回认证入口 PendingIntent，认证完成后由原生 Activity 返回 FillResponse。 */
+    internal fun buildLockedFillResponse(
       context: Context,
       form: ParsedForm,
       inlineRequest: InlineSuggestionsRequest? = null,
+    ): FillResponse {
+      val responseBuilder = FillResponse.Builder()
+      val allIds = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
+      val authIntent = Intent(context, AutofillAuthActivity::class.java).apply {
+        putExtra(AutofillAuthActivity.EXTRA_TARGET_PACKAGE, form.packageName)
+        putExtra(AutofillAuthActivity.EXTRA_TARGET_DOMAIN, form.webDomain)
+      }
+      val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+      val sender = PendingIntent.getActivity(context, 1001, authIntent, flags).intentSender
+      val title = "解锁 ZeroVault"
+      val subtitle = form.webDomain ?: form.packageName ?: "验证身份以自动填充"
+      val presentation = buildRowPresentationStatic(context, title, subtitle)
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        inlineRequest != null &&
+        inlineRequest.inlinePresentationSpecs.isNotEmpty()
+      ) {
+        val inlineAuth = buildInlinePresentationStatic(
+          context,
+          inlineRequest.inlinePresentationSpecs[0],
+          title,
+          subtitle,
+          requestCode = 1999,
+        )
+        if (inlineAuth != null) {
+          @Suppress("DEPRECATION")
+          responseBuilder.setAuthentication(allIds, sender, presentation, inlineAuth)
+        } else {
+          @Suppress("DEPRECATION")
+          responseBuilder.setAuthentication(allIds, sender, presentation)
+        }
+      } else {
+        @Suppress("DEPRECATION")
+        responseBuilder.setAuthentication(allIds, sender, presentation)
+      }
+      if (form.passwordIds.isNotEmpty()) {
+        val saveType = if (form.usernameIds.isNotEmpty()) {
+          SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        } else {
+          SaveInfo.SAVE_DATA_TYPE_PASSWORD
+        }
+        val saveBuilder = SaveInfo.Builder(saveType, form.passwordIds.toTypedArray())
+        if (form.usernameIds.isNotEmpty()) {
+          saveBuilder.setOptionalIds(form.usernameIds.toTypedArray())
+        }
+        responseBuilder.setSaveInfo(saveBuilder.build())
+      }
+      return responseBuilder.build()
+    }
+
+    /**
+     * 已解锁响应：使用按需读取的字段集合组装 Dataset（≤6 条内联候选），并保留显式搜索入口。
+     */
+    internal fun buildUnlockedFillResponse(
+      context: Context,
+      form: ParsedForm,
+      entries: List<AutofillFillEntry>,
+      inlineRequest: InlineSuggestionsRequest? = null,
       cancellationSignal: CancellationSignal? = null,
     ): FillResponse? {
+      if (!form.hasFillableFields()) return null
       val responseBuilder = FillResponse.Builder()
-      val matches = AutofillSessionStore.findMatches(form.packageName, form.webDomain, form.webScheme)
-
       val inlineSpecs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineRequest != null) {
         inlineRequest.inlinePresentationSpecs
       } else {
@@ -193,13 +261,12 @@ class ZeroVaultAutofillService : AutofillService() {
       val copyTotpEnabled = AutofillSessionStore.isCopyTotpEnabled()
       var addedAnyRow = false
 
-      matches.forEachIndexed { idx, entry ->
+      entries.forEachIndexed { idx, entry ->
         if (cancellationSignal?.isCanceled == true) return null
         val title = entry.title.ifBlank { "ZeroVault 凭据" }
-        val needsTotpCode = (copyTotpEnabled || form.otpIds.isNotEmpty()) && entry.totpUri.isNotBlank()
-        val computedTotpCode = if (needsTotpCode) AutofillTotp.computeCodeFromUri(entry.totpUri) else null
-        val entryHasTotp = copyTotpEnabled && computedTotpCode != null
-        val otpFillCode = if (form.otpIds.isNotEmpty()) computedTotpCode else null
+        val hasTotpCode = !entry.totpCode.isNullOrBlank()
+        val entryHasTotp = copyTotpEnabled && hasTotpCode
+        val otpFillCode = if (form.otpIds.isNotEmpty() && hasTotpCode) entry.totpCode else null
         val baseSubtitle = if (entry.username.isNotBlank()) entry.username else entry.url
         val subtitle = if (entryHasTotp) "${baseSubtitle.ifBlank { "凭据" }} · 自动复制 2FA" else baseSubtitle
         val presentation = buildRowPresentationStatic(context, title, subtitle)
@@ -217,7 +284,6 @@ class ZeroVaultAutofillService : AutofillService() {
         @Suppress("DEPRECATION")
         val datasetBuilder = Dataset.Builder(presentation)
         var attached = false
-
         for (uid in form.usernameIds) {
           if (entry.username.isNotEmpty()) {
             setDatasetValue(datasetBuilder, uid, entry.username, presentation, inlinePresentation)
@@ -254,6 +320,8 @@ class ZeroVaultAutofillService : AutofillService() {
         }
       }
 
+      // 搜索入口使用 dataset 级认证而不是 response 级 authentication：
+      // 后者会让框架把整个响应当作待认证并隐藏已有候选 dataset。
       if (form.hasFillableFields()) {
         val searchIntent = Intent(context, AutofillAuthActivity::class.java).apply {
           putExtra(AutofillAuthActivity.EXTRA_OPEN_SEARCH, true)
@@ -267,25 +335,14 @@ class ZeroVaultAutofillService : AutofillService() {
         val title = "在 ZeroVault 中搜索其他凭据…"
         val subtitle = form.webDomain ?: form.packageName ?: "打开密码库手动搜索"
         val presentation = buildRowPresentationStatic(context, title, subtitle)
-        val allIds = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
-        if (
-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-          inlineRequest != null &&
-          inlineRequest.inlinePresentationSpecs.isNotEmpty()
-        ) {
-          val inlineSearch = buildInlinePresentationStatic(
-            context,
-            inlineRequest.inlinePresentationSpecs[0],
-            title,
-            subtitle,
-            requestCode = 1098,
-          )
+        val searchBuilder = Dataset.Builder(presentation)
+        val allIds = form.usernameIds + form.passwordIds + form.otpIds
+        for (id in allIds) {
           @Suppress("DEPRECATION")
-          responseBuilder.setAuthentication(allIds, searchSender, presentation, inlineSearch)
-        } else {
-          @Suppress("DEPRECATION")
-          responseBuilder.setAuthentication(allIds, searchSender, presentation)
+          searchBuilder.setValue(id, null, presentation)
         }
+        searchBuilder.setAuthentication(searchSender)
+        responseBuilder.addDataset(searchBuilder.build())
         addedAnyRow = true
       }
 
@@ -309,16 +366,12 @@ class ZeroVaultAutofillService : AutofillService() {
     internal fun buildDatasetForEntry(
       context: Context,
       form: ParsedForm,
-      entry: AutofillEntryRecord,
+      entry: AutofillFillEntry,
     ): Dataset? {
       val title = entry.title.ifBlank { "ZeroVault 凭据" }
       val subtitle = if (entry.username.isNotBlank()) entry.username else entry.url
       val presentation = buildRowPresentationStatic(context, title, subtitle)
-      val totpCode = if (form.otpIds.isNotEmpty() && entry.totpUri.isNotBlank()) {
-        AutofillTotp.computeCodeFromUri(entry.totpUri)
-      } else {
-        null
-      }
+      val totpCode = if (form.otpIds.isNotEmpty()) entry.totpCode else null
       @Suppress("DEPRECATION")
       val builder = Dataset.Builder(presentation)
       var attached = false
@@ -336,7 +389,7 @@ class ZeroVaultAutofillService : AutofillService() {
           attached = true
         }
       }
-      if (totpCode != null) {
+      if (!totpCode.isNullOrEmpty()) {
         for (oid in form.otpIds) {
           @Suppress("DEPRECATION")
           builder.setValue(oid, AutofillValue.forText(totpCode), presentation)
@@ -419,26 +472,28 @@ class ZeroVaultAutofillService : AutofillService() {
     }
   }
 
+  override fun onDestroy() {
+    serviceScope.cancel()
+    super.onDestroy()
+  }
+
   override fun onFillRequest(
     request: FillRequest,
     cancellationSignal: CancellationSignal,
     callback: FillCallback,
   ) {
     if (cancellationSignal.isCanceled) return
-
     val latestContext = request.fillContexts.lastOrNull()
     val structure = latestContext?.structure
     if (structure == null) {
       callback.onSuccess(null)
       return
     }
-
     val targetPkg = structure.activityComponent?.packageName
-    if (targetPkg == packageName) {
+    if (targetPkg == null || targetPkg == packageName || !AutofillSessionStore.enabled) {
       callback.onSuccess(null)
       return
     }
-
     val trustedBrowser = AutofillSecurityMatcher.isTrustedBrowser(this, targetPkg)
     val form = parseStructureStatic(structure, targetPkg, trustedBrowser, cancellationSignal)
     if (cancellationSignal.isCanceled) return
@@ -446,64 +501,50 @@ class ZeroVaultAutofillService : AutofillService() {
       callback.onSuccess(null)
       return
     }
-
     val inlineRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
       request.inlineSuggestionsRequest
     } else {
       null
     }
-
-    if (!AutofillSessionStore.isUnlocked()) {
-      val responseBuilder = FillResponse.Builder()
-      val allIds = (form.usernameIds + form.passwordIds + form.otpIds).toTypedArray()
-      val authIntent = Intent(this, AutofillAuthActivity::class.java).apply {
-        putExtra(AutofillAuthActivity.EXTRA_TARGET_PACKAGE, form.packageName)
-        putExtra(AutofillAuthActivity.EXTRA_TARGET_DOMAIN, form.webDomain)
+    val query = NativeAutofillSessionQuery(NativeCoreProvider.repository(this))
+    serviceScope.launch {
+      if (cancellationSignal.isCanceled) return@launch
+      val result = withContext(Dispatchers.IO) {
+        query.queryCandidates(form.packageName, form.webDomain, form.webScheme)
       }
-      val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-      val sender = PendingIntent.getActivity(this, 1001, authIntent, flags).intentSender
-      val title = "解锁 ZeroVault"
-      val subtitle = form.webDomain ?: form.packageName ?: "验证身份以自动填充"
-      val presentation = buildRowPresentationStatic(this, title, subtitle)
-
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineRequest != null && inlineRequest.inlinePresentationSpecs.isNotEmpty()) {
-        val inlineAuth = buildInlinePresentationStatic(
-          this,
-          inlineRequest.inlinePresentationSpecs[0],
-          title,
-          subtitle,
-          requestCode = 1999,
-        )
-        @Suppress("DEPRECATION")
-        responseBuilder.setAuthentication(allIds, sender, presentation, inlineAuth)
-      } else {
-        @Suppress("DEPRECATION")
-        responseBuilder.setAuthentication(allIds, sender, presentation)
-      }
-      if (form.passwordIds.isNotEmpty()) {
-        val saveType = if (form.usernameIds.isNotEmpty()) {
-          SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD
-        } else {
-          SaveInfo.SAVE_DATA_TYPE_PASSWORD
+      if (cancellationSignal.isCanceled) return@launch
+      when (result) {
+        AutofillQueryResult.Locked -> {
+          callback.onSuccess(buildLockedFillResponse(this@ZeroVaultAutofillService, form, inlineRequest))
         }
-        val saveBuilder = SaveInfo.Builder(saveType, form.passwordIds.toTypedArray())
-        if (form.usernameIds.isNotEmpty()) {
-          saveBuilder.setOptionalIds(form.usernameIds.toTypedArray())
+        is AutofillQueryResult.Failed -> {
+          callback.onSuccess(null)
         }
-        responseBuilder.setSaveInfo(saveBuilder.build())
+        is AutofillQueryResult.Candidates -> {
+          val entries = withContext(Dispatchers.IO) {
+            result.entries.mapNotNull { query.readFillEntry(it.id) }
+          }
+          if (cancellationSignal.isCanceled) return@launch
+          val response = buildUnlockedFillResponse(
+            this@ZeroVaultAutofillService,
+            form,
+            entries,
+            inlineRequest,
+            cancellationSignal,
+          )
+          if (!cancellationSignal.isCanceled) {
+            callback.onSuccess(response)
+          }
+        }
       }
-      callback.onSuccess(responseBuilder.build())
-      return
-    }
-
-    val response = buildUnlockedFillResponse(this, form, inlineRequest, cancellationSignal)
-    if (!cancellationSignal.isCanceled) {
-      callback.onSuccess(response)
     }
   }
 
   override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+    if (!AutofillSessionStore.enabled) {
+      callback.onFailure("已关闭自动填充")
+      return
+    }
     val structure = request.fillContexts.lastOrNull()?.structure
     if (structure == null) {
       callback.onFailure("未检测到可保存的表单内容")
