@@ -60,6 +60,12 @@
 | [0018-阶段 1 Rust Core（vault-core/vault-ffi）与 UniFFI 管线](changes/0018-stage1-rust-core-and-uniffi.md) | 变更记录 | 已执行（阶段 1 已验收） | Rust workspace 实现 KDBX/安全/业务域核心与 F7–F11/F14 修复、UniFFI 契约与 64KB 流式接口、Android cargo-ndk 4 ABI 与 Kotlin 绑定编译闭环 |
 | [0019-阶段 2 Kotlin 原生系统层解耦与原位继承 PoC](changes/0019-stage2-native-android-decoupling.md) | 变更记录 | 已执行（自动测试通过；系统级回填待补，待验收） | 原生会话/自动锁库、Keystore 原位兼容、schemaVersion 迁移、SAF 分块与备份中止、Autofill 直连 Rust、WebDAV 分步同步、QR 缓冲优化、复核修正及 50 单测/5 仪器化测试 |
 | [0020-阶段 3 Compose UI 与阶段 4 清场收口](changes/0020-stage3-compose-ui-and-stage4-cutover.md) | 变更记录 | 已实现，待负责人验收 | Compose 13 屏与领域 ViewModel、彻底移除 RN/JS/TS/C 旧代码与 BouncyCastle、R8/ABI（真 arm64 过滤）、CI/签名门禁、52 单测/7 仪器化与 4.94 MB arm64 Release 验证 |
+| [0021-Compose UI 对齐、间距与视觉层级修复](changes/0021-ui-alignment-and-layout-fixes.md) | 变更记录 | 已实现（待发布） | 统一 16dp 栅格、修复双重缩进/隐藏分隔线/重复页头/孤立按钮、收紧 Chips 与列表入口、Toast 自动消失与图标语义修正 |
+| [0022-WebDAV 目录浏览器与文件选择流程](changes/0022-webdav-directory-browser.md) | 变更记录 | 已实现（待发布） | WebDAV 服务器地址与文件 URL 分离，新增内嵌目录浏览器选择 .kdbx 与远程密钥文件、面包屑/上级导航、同源/独立密钥凭据与缓存凭据回退 |
+| [0023-WebDAV 错误提示映射与同源密钥认证修复](changes/0023-webdav-error-mapping-and-shared-key-auth.md) | 变更记录 | 已实现（待发布） | 修正 IOException 子类映射顺序，显示真实 WebDAV 认证/重定向/TLS/HTTP/网络错误；修复同源 WebDAV 密钥文件误用空密码的 401 问题 |
+| [0024-Compose UI 现代视觉体系焕新（设计系统 2.2）](changes/0024-modern-ui-visual-refresh.md) | 变更记录 | 已实现（待发布） | 设计系统 2.2、Material Rounded 图标、胶囊按钮、悬浮 Dock、卡片列表/详情/设置/表单、分段控件与强度条，完成对比度门禁、55 项 JVM 单测与模拟器逐屏视觉验收 |
+| [0025-生成器滑块拖拽修复与交互重构](changes/0025-generator-slider-and-ux-redesign.md) | 变更记录 | 已实现（待发布） | 重写滑块为按下即更新、持续拖拽、拇指行程对齐与 48dp 步进按钮；生成器增加取消旧任务、固定预览高度、重新生成、快捷预设与操作前置 |
+| [0026-Compose 动态交互重构（悬浮 Dock / 动态搜索 / 折叠标题 / 触觉）](changes/0026-dynamic-ui-interactions.md) | 变更记录 | 已实现（待发布） | 悬浮透明 Dock 支持按住拖动切换与滚动隐藏；搜索默认折叠、点击/顶部下拉展开；标题随滚动收起；分段控件支持拖动与固定头；根/标签/路由/弹层平顺过渡；全控件分级触觉 |
 
 ### 问题排查 (`docs/troubleshooting/`)
 

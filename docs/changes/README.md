@@ -26,3 +26,9 @@
 | [0018-stage1-rust-core-and-uniffi.md](0018-stage1-rust-core-and-uniffi.md) | 已执行（阶段 1 已验收） | `0.7.0`（未递增） | 阶段 1：`rust/vault-core` + `rust/vault-ffi`、KDBX/安全/业务域核心、UniFFI Android 绑定与 `cargo-ndk` 4 ABI Gradle 接入 |
 | [0019-stage2-native-android-decoupling.md](0019-stage2-native-android-decoupling.md) | 已执行（自动测试通过；系统级回填待补，待验收） | `0.7.0`（未递增） | 阶段 2：原生 Kotlin 系统层解耦与原位继承 PoC（会话/Keystore/迁移/SAF/Autofill/WebDAV/QR、复核修正与 JVM+仪器化验证） |
 | [0020-stage3-compose-ui-and-stage4-cutover.md](0020-stage3-compose-ui-and-stage4-cutover.md) | 已实现，待负责人验收 | `0.8.0` | 阶段 3 Compose 13 屏与领域 ViewModel；阶段 4 清除 RN/JS/TS/C 旧代码与 BouncyCastle、R8/ABI、CI 与强制正式签名门禁、体积与验证记录 |
+| [0021-ui-alignment-and-layout-fixes.md](0021-ui-alignment-and-layout-fixes.md) | 已实现（待发布） | `0.8.0`（未递增） | 修复 Compose UI 双重水平缩进、列表贴边/孤立按钮、重复页头、隐藏分隔线、Toast 遮挡与图标语义，并完成模拟器逐屏截图与门禁验证 |
+| [0022-webdav-directory-browser.md](0022-webdav-directory-browser.md) | 已实现（待发布） | `0.8.0`（未递增） | WebDAV 来源改为服务器地址+账号密码后浏览目录选择 .kdbx 与密钥文件，含面包屑/上级导航/同源校验与模拟 WebDAV 端到端验证 |
+| [0023-webdav-error-mapping-and-shared-key-auth.md](0023-webdav-error-mapping-and-shared-key-auth.md) | 已实现（待发布） | `0.8.0`（未递增） | 修正 WebDAV/SafBackup/SSL/网络异常映射顺序并修复同源 WebDAV 密钥文件复用空密码导致 401 的缺陷 |
+| [0024-modern-ui-visual-refresh.md](0024-modern-ui-visual-refresh.md) | 已实现（待发布） | `0.8.0`（未递增） | 设计系统 2.2 视觉焕新：圆角/表面色、Rounded 图标、胶囊按钮、悬浮 Dock、卡片列表与分组设置、分段控件与强度条，80 组对比度门禁 + 55 项 JVM 单测 + 模拟器逐屏截图验收 |
+| [0025-generator-slider-and-ux-redesign.md](0025-generator-slider-and-ux-redesign.md) | 已实现（待发布） | `0.8.0`（未递增） | 生成器滑块支持真实拖拽并修复手势重启/坐标偏移；状态机取消旧任务；结果卡固定高度、操作前置、重新生成与快捷预设；三模式拖拽与预设实测 + Android 门禁通过 |
+| [0026-dynamic-ui-interactions.md](0026-dynamic-ui-interactions.md) | 已实现（待发布） | `0.8.0`（未递增） | 动态交互重构：悬浮 Dock 拖动切换与滚动收起、动态搜索、折叠标题、生成器固定分段拖动、根/Tab/路由/弹层平顺过渡、ZvHaptics 分级触觉与模拟器全流程验证 |

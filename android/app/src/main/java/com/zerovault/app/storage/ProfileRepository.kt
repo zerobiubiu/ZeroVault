@@ -153,8 +153,8 @@ class ProfileRepository(
         val id = profile.getString("id")
         val vault = profile.optJSONObject("webdav")
         val endpoint = dav.keyEndpoint(source, vault)
-        val same = source.optBoolean("useSameAuthAsVault") && vault != null &&
-          endpoint.optString("url") == vault.optString("url") && endpoint.optString("username") == vault.optString("username")
+        // keyEndpoint 已校验同源并继承密码库用户名；同一账号凭据按同源复用，不能比较密钥与库的文件 URL。
+        val same = source.optBoolean("useSameAuthAsVault") && vault != null
         val existing = if (supplied?.remoteKeyPassword != null) null
         else runCatching { sealed.loadRemoteKeyFile(id) }.getOrNull()
         if (existing != null) return existing

@@ -4,7 +4,7 @@
 - 已授权初始化 Git；未经用户明确要求，不提交、不打标签、不推送，不改写历史。
 - 不运行破坏性 Git 操作（`reset --hard`、`push --force` 等）；尊重未提交改动。
 - 严格保护根目录 `.markindex/`，不得修改、清理、删除或提交它。
-- 版本号单一事实来源：`android/app/build.gradle` 的 `versionName` / `versionCode`；同步维护 `CHANGELOG.md`。当前开发版本 `0.8.0`（`versionCode 12`）。
+- 版本号单一事实来源：`android/app/build.gradle` 的 `versionName` / `versionCode`；同步维护 `CHANGELOG.md`。当前开发版本 `0.9.0`（`versionCode 13`）。
 - 仅在应用行为变更时递增版本号；纯文档、注释、`AGENTS.md` 变更不递增。
 
 ## 构建与本地工具

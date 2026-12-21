@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import com.zerovault.app.ui.app.TaskStatus
@@ -32,25 +33,61 @@ internal inline fun <reified T : ViewModel> scoped(vararg keys: Any?, crossinlin
 }
 
 @Composable
-internal fun Page(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {},
-  content: @Composable ColumnScope.() -> Unit) {
-  Column(Modifier.fillMaxSize().background(zvColors().background)) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PageTopBar(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+  Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 60.dp),
+      verticalAlignment = Alignment.CenterVertically) {
       if (back != null) ZvIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("返回", "Back"), back)
-      Text(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() }, style = ZvType.title, color = zvColors().text)
+      Text(
+        title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+        style = ZvType.title, color = zvColors().text, maxLines = 1,
+      )
       actions()
     }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      content()
-      Spacer(Modifier.height(16.dp))
+  }
+}
+
+@Composable
+internal fun Page(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {},
+  bottomInset: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+  Column(Modifier.fillMaxSize().background(zvColors().background)) {
+    PageTopBar(title, back, actions)
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+      Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp)) {
+          content()
+          Spacer(Modifier.height(bottomInset))
+        }
+      }
     }
+  }
+}
+
+/** 固定顶栏的页面：不滚动整页，由调用方自行组织固定头与独立滚动区。 */
+@Composable
+internal fun PageFixed(
+  title: String,
+  back: (() -> Unit)? = null,
+  actions: @Composable RowScope.() -> Unit = {},
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  Column(Modifier.fillMaxSize().background(zvColors().background)) {
+    PageTopBar(title, back, actions)
+    Column(Modifier.weight(1f).fillMaxWidth(), content = content)
   }
 }
 
 @Composable
 internal fun Chips(content: @Composable RowScope.() -> Unit) {
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChipsWrap(content: @Composable FlowRowScope.() -> Unit) {
+  FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 }
 
 @Composable

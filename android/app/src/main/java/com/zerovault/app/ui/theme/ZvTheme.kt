@@ -29,6 +29,7 @@ internal val LocalReduceMotion = staticCompositionLocalOf { false }
 
 object ZvShape {
   val control = RoundedCornerShape(ZvRadius.md)
+  val button = RoundedCornerShape(ZvRadius.full)
   val card = RoundedCornerShape(ZvRadius.lg)
   val sheet = RoundedCornerShape(topStart = ZvRadius.xl, topEnd = ZvRadius.xl)
   val pill = RoundedCornerShape(ZvRadius.full)
@@ -41,13 +42,16 @@ object ZvType {
     lineHeight = size * if (tight) ZvLineHeight.tight else ZvLineHeight.normal,
   )
 
+  val display = style(ZvFontSize.xl2, strong = true, tight = true)
   val title = style(ZvFontSize.xl, strong = true, tight = true)
   val heading = style(ZvFontSize.lg, strong = true, tight = true)
-  val section = style(ZvFontSize.sm, strong = true, tight = true)
+  val label = style(ZvFontSize.sm, strong = true, tight = true)
+  val section = style(ZvFontSize.xs, strong = true, tight = true)
   val button = style(ZvFontSize.base, strong = true)
   val body = style(ZvFontSize.base)
   val meta = style(ZvFontSize.sm)
   val caption = style(ZvFontSize.xs)
+  val bodyStrong = style(ZvFontSize.base, strong = true, tight = true)
   val password = button.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
 }
 

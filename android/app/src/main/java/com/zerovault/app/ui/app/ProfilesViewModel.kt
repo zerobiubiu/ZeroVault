@@ -27,14 +27,20 @@ internal fun Exception.explain(): String = when (this) {
   is FfiException.Locked, is VaultLockedException -> "密码库已锁定，请重新解锁。"
   is StoreCorruptionException -> "配置已损坏，未覆盖原件。${quarantinePath?.let { "备份：$it" } ?: "请检查剩余空间。"}"
   is SecurityException -> "没有访问权限，请重新选择文件。"
-  is java.io.IOException -> "文件读写失败，请检查存储空间与文件权限。"
+  is com.zerovault.app.network.WebDavTransportException -> message ?: "WebDAV 请求失败，请检查网络、地址与账号。"
   is javax.net.ssl.SSLException -> "无法验证服务器证书，请检查地址和系统信任设置。"
+  is java.net.UnknownHostException -> "无法解析服务器地址，请检查网络和域名。"
+  is java.net.ConnectException, is java.net.NoRouteToHostException -> "无法连接服务器，请检查网络、端口与地址。"
+  is java.net.SocketTimeoutException -> "连接服务器超时，请检查网络后重试。"
+  is java.io.InterruptedIOException -> "网络请求超时或已中断，请重试。"
+  is com.zerovault.app.storage.SafBackupException -> message ?: "外部文件写入前备份失败，请检查存储空间与权限。"
+  is java.io.IOException -> "文件读写失败，请检查存储空间与文件权限。"
   is FfiException.StorageException -> detail
   is FfiException.InvalidEdit -> detail
   is FfiException.ResourceLimit -> detail
   is FfiException -> "操作未完成，请检查文件及参数。"
-  is IllegalArgumentException, is IllegalStateException, is com.zerovault.app.network.WebDavTransportException,
-  is com.zerovault.app.security.KeystoreOperationException, is com.zerovault.app.storage.SafBackupException -> message ?: "操作失败"
+  is IllegalArgumentException, is IllegalStateException,
+  is com.zerovault.app.security.KeystoreOperationException -> message ?: "操作失败"
   else -> "操作失败，请检查文件、存储空间或网络后重试。"
 }
 
