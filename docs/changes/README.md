@@ -34,3 +34,5 @@
 | [0026-dynamic-ui-interactions.md](0026-dynamic-ui-interactions.md) | 已实现（待发布） | `0.8.0`（未递增） | 动态交互重构：悬浮 Dock 拖动切换与滚动收起、动态搜索、折叠标题、生成器固定分段拖动、根/Tab/路由/弹层平顺过渡、ZvHaptics 分级触觉与模拟器全流程验证 |
 | [0027-list-toolbar-fab-and-system-bar.md](0027-list-toolbar-fab-and-system-bar.md) | 已实现（待发布） | `0.9.1` | 新建按钮缩放显隐、单行分类/分组/排序工具栏（分类下拉面板、无横向滚动）、分类空态修正、底部系统横条适配 |
 | [0028-overall-design-consistency.md](0028-overall-design-consistency.md) | 已实现（待发布） | `0.9.1` | 全站视觉与对齐一致性：卡片表面/描边次级按钮/填充输入/16dp 栅格/选项换行/键值行/空态图标 |
+| [0029-precision-vault-design-system-redesign.md](0029-precision-vault-design-system-redesign.md) | 已实现（待发布） | `0.9.1`（未递增） | 设计语言 3.0「精密金库」重构：126 组浅/深/纯黑 OLED 对比度、去白卡投影、M3 桥接、NavRail 宽屏、原生 Autofill/QR 同源令牌与体验断层全量修复 |
+| [0030-fix-dock-fab-collapse-conflict.md](0030-fix-dock-fab-collapse-conflict.md) | 已实现（待发布） | `0.9.1`（未递增） | 修复滚动收起时 `bottomChromeHeight` 瞬变导致新建 FAB 瞬移撞上 Dock 及列表底部留白抖动 |

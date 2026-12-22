@@ -188,7 +188,7 @@ class SettingsStoreV1(private val store: PrivateFileStore) {
     }
     if (root.has("themeMode")) {
       val mode = root.opt("themeMode")
-      if (mode !is String || mode !in setOf("system", "light", "dark")) {
+      if (mode !is String || mode !in setOf("system", "light", "dark", "oled")) {
         throw SettingsValidationException("themeMode 非法")
       }
     }

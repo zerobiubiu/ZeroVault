@@ -10,21 +10,38 @@ abstract class GenerateDesignTokens extends DefaultTask {
     @OutputFile
     abstract RegularFileProperty getKotlinFile()
 
-    static String color(String value) {
-        if (value ==~ /#[0-9a-fA-F]{6}/) return "Color(0xFF${value.substring(1)})"
+    static String argbHex(String value) {
+        if (value ==~ /#[0-9a-fA-F]{6}/) return "0xFF${value.substring(1).toUpperCase(Locale.ROOT)}"
         def rgba = value =~ /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/
         if (!rgba.matches()) throw new GradleException("无法解析设计令牌颜色：${value}")
         int alpha = Math.round(rgba.group(4).toDouble() * 255)
-        return String.format(Locale.ROOT, 'Color(0x%02X%02X%02X%02X)', alpha,
+        return String.format(Locale.ROOT, '0x%02X%02X%02X%02X', alpha,
                 rgba.group(1).toInteger(), rgba.group(2).toInteger(), rgba.group(3).toInteger())
+    }
+
+    static String color(String value) {
+        return "Color(${argbHex(value)})"
+    }
+
+    static String colorInt(String value) {
+        return "${argbHex(value)}.toInt()"
     }
 
     @TaskAction
     void generate() {
         def tokens = new JsonSlurper().parse(tokenFile.get().asFile, 'UTF-8')
+        def modes = ['light', 'dark', 'oled']
         def fields = tokens.semantic.light.keySet()
-        if (fields != tokens.semantic.dark.keySet()) {
-            throw new GradleException('深浅主题的语义色字段不一致')
+        modes.each { mode ->
+            if (!tokens.semantic.containsKey(mode)) {
+                throw new GradleException("缺少主题色板：${mode}")
+            }
+            if (fields != tokens.semantic[mode].keySet()) {
+                throw new GradleException("${mode} 与 light 主题的语义色字段不一致")
+            }
+            if (!tokens.avatarPalette.containsKey(mode)) {
+                throw new GradleException("缺少头像色板：${mode}")
+            }
         }
         def out = new StringBuilder('''// 由 design-tokens.json 生成，请勿直接修改。
 package com.zerovault.app.ui.theme
@@ -39,18 +56,38 @@ import androidx.compose.ui.unit.sp
 data class ZvColors(
 ''')
         fields.each { key -> out << "  val ${key}: Color,\n" }
+        out << '  val isDark: Boolean,\n  val isOled: Boolean = false,\n)\n'
+
+        out << '\n/** 供原生 Android View 页面（自动填充认证页、扫码页）共享设计令牌，零硬编码色值。 */\n'
+        out << 'data class ZvColorInts(\n'
+        fields.each { key -> out << "  val ${key}: Int,\n" }
         out << '  val isDark: Boolean,\n)\n'
-        ['light', 'dark'].each { mode ->
+
+        modes.each { mode ->
             def prefix = mode.capitalize()
             def colors = tokens.semantic[mode]
             out << "\nval ${prefix}Colors = ZvColors(\n"
             fields.each { key -> out << "  ${key} = ${color(colors[key])},\n" }
-            out << "  isDark = ${mode == 'dark'},\n)\n"
+            out << "  isDark = ${mode != 'light'},\n  isOled = ${mode == 'oled'},\n)\n"
+
+            out << "\nval ${prefix}ColorInts = ZvColorInts(\n"
+            fields.each { key -> out << "  ${key} = ${colorInt(colors[key])},\n" }
+            out << "  isDark = ${mode != 'light'},\n)\n"
+
             out << "\nval ${prefix}Avatars = listOf(\n"
             tokens.avatarPalette[mode].each { swatch ->
                 out << "  AvatarSwatch(\"${swatch.name}\", ${color(swatch.bg)}, ${color(swatch.fg)}),\n"
             }
             out << ')\n'
+        }
+
+        if (tokens.containsKey('scannerOverlay')) {
+            out << '\n/** 离线 2FA 扫码取景页（固定深色相机画面）专用令牌。 */\n'
+            out << 'object ZvScannerColors {\n'
+            tokens.scannerOverlay.each { key, val ->
+                out << "  val ${key}: Int = ${colorInt(val)}\n"
+            }
+            out << '}\n'
         }
 
         def primitives = tokens.primitives
@@ -67,6 +104,7 @@ data class ZvColors(
         ['lineHeight', 'opacity', 'zIndex'].each { name ->
             group(name.capitalize(), primitives[name]) { k, v -> "${k} = ${v}f" }
         }
+        group('LetterSpacing', primitives.letterSpacing) { k, v -> "${k} = ${v}.sp" }
         group('FontWeight', primitives.fontWeight) { k, v -> "${k} = FontWeight(${v})" }
         group('FontSize', primitives.fontSize) { k, v ->
             def key = k.endsWith('xl') && k.size() > 2 ? 'xl' + k[0..-3] : k
@@ -81,7 +119,7 @@ data class ZvColors(
 def tokenSources = layout.buildDirectory.dir('generated/zerovault/tokens')
 def generateDesignTokens = tasks.register('generateDesignTokens', GenerateDesignTokens) {
     group = 'build'
-    description = '从 design-tokens.json 生成 ZeroVault Compose 主题令牌'
+    description = '从 design-tokens.json 生成 ZeroVault Compose 与原生 View 主题令牌'
     tokenFile.set(rootProject.file('../design-tokens.json'))
     kotlinFile.set(tokenSources.map { it.file('com/zerovault/app/ui/theme/ZvTokens.kt') })
 }

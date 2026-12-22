@@ -1,62 +1,64 @@
-# ZeroVault 设计系统手册：静谧金库蓝
+# ZeroVault 设计系统 3.0：精密金库（Precision Vault）
 
-> 本文件遵循 Refactoring UI 规则体系（原始色阶 + 语义令牌双层结构）与深浅色独立对比度校验门禁。
-> 唯一事实来源：[design-tokens.json](design-tokens.json) → 由 [android/tokens.gradle](android/tokens.gradle) 生成 Compose 令牌。
-> 设计系统 2.2（0.8.0 视觉焕新）：圆角升级为控件 `14px` / 卡片 `20px` / 弹层 `28px`，按钮与底栏改为全胶囊；浅色画布改为冷雾蓝灰 `#f2f5fa`，卡片以柔和投影（深色为细描边）表达层级；主界面采用悬浮胶囊底栏、卡片化列表、分组设置卡片、填充式输入框与 Material Rounded 图标体系；保留 80 组 WCAG AA 对比度门禁（当前最低对比度 `5.67:1`）。
-> 设计系统 2.3（0.8.0 动态交互）：Dock 悬浮于内容之上、外层透明可透视当前页面；滚动内容驱动 Dock 隐藏与首页标题收起，反向滚动即时恢复；搜索框默认折叠在标题栏锁定按钮左侧，支持点击、顶部下拉与返回收起；Dock 与分段控件支持按住拖动切换；页面/标签/路由采用平顺过渡；所有可交互控件提供分级触觉反馈。
-> 设计系统 2.4（0.9.1 一致性与对齐）：全站卡片表面统一由 `zvCardSurface` 负责——浅色仅柔和投影（列表/浏览器行 `xs`、设置/详情卡片 `sm`），深色仅 1dp `borderSubtle` 细描边，绝不同时叠加；次级按钮改为 `surface + borderStrong` 描边胶囊，只有主按钮使用 `action` 实底与浅色投影，危险动作保留 `danger` / `dangerSubtle` 语义；输入框统一使用 `surfaceNested` 填充态 + `borderSubtle` 描边、聚焦 1.5dp `action` 边框；页面内容水平/垂直间距统一 16dp，顶栏无返回时标题左缘对齐 16dp，工具栏左缘对齐 16dp / 圆形按钮视觉右缘对齐 16dp；分组标题上方多 8dp、下方由 16dp 组间距分隔；多选项胶囊统一使用 `ChipsWrap` 换行而非横向滚动裁切；详情类键值行统一右对齐并提供分隔线；底部淡出使用透明→0.92 画布色→画布色三段渐变以完全遮住系统手势条上方内容；空状态图标按语义选用（回收站/收藏/2FA/附件/分组/文件）。
+> 本文件描述当前生效的 **ZeroVault 设计系统 3.0**（Compose 原生 + 原生 Android View 共享令牌）。
+> 唯一事实来源：[design-tokens.json](design-tokens.json) → 由 [android/tokens.gradle](android/tokens.gradle) 在 `preBuild` 生成 `ZvTokens.kt`（含 Compose `ZvColors` 与原生 View `ZvColorInts` / `ZvScannerColors`）。
+> 对比度门禁：`ContrastTokenTest` 校验浅色 / 深色 / 纯黑 OLED 三套主题共 **126 组**语义文本与头像配对（WCAG AA `≥ 4.5:1`，当前最低 **`5.10:1`**）。
 
-## 1. 产品视觉个性（三轴定位）
+## 1. 视觉个性与设计原则
 
-1. **严肃 ↔ 活泼（偏向现代亲和）**：采用现代圆角层级——输入框 `14px`（`radius.md`），卡片与列表项 `20px`（`radius.lg`），弹窗/抽屉 `28px`（`radius.xl`）；主按钮、次级按钮、筛选标签与底栏统一为胶囊形（`radius.full`）。
-2. **经典 ↔ 现代（现代中性 + 冷灰微蓝）**：遵循系统无衬线字体（Android Roboto / 鸿蒙 / 思源无衬线）与冷石墨中性色（色相锚定 216°）；敏感密码、TOTP 验证码、哈希摘要使用系统等宽字体并强制 `fontVariant: ['tabular-nums']`，普通文本禁用等宽装饰。
-3. **紧凑 ↔ 宽松（平衡高可读与信息密度）**：列表项具备清晰主次结构，所有可交互控件实际响应热区不小于 `48×48dp`；**组间距必须大于组内距**（卡片内距 `16px` / 项内距 `8–12px` / 组间距 `16–24px`）。
+1. **精密金库工具（克制、清晰、高可信）**：告别逐行浮起投影的「白卡套娃」，内联分组内容统一使用 `1dp borderSubtle` 细描边平面容器（`zvCardSurface`）；仅真正悬浮于内容之上的组件（手机底部悬浮 Dock、FAB、Toast/Snackbar、BottomSheet）使用柔和投影（`zvFloatingSurface`）。
+2. **明确分离「导航 / 键值 / 动作」**：
+   - `ZvRow`：导航或列表入口（图标 + 标题 + 副说明 + 静音元数据/徽标 + 箭头）。
+   - `ZvKvRow`：详情/加密/诊断键值读数（弱化 `caption`/`meta` 标签 + 突出 `body`/`mono tnum` 数值 + 独立 48dp 图标动作）。
+3. **跨端视觉同源**：主 Compose 界面、原生 `AutofillAuthActivity` 与 `QrScannerActivity` 全部消费 `design-tokens.json` 生成的语义令牌，严禁手写十六进制色值。
+4. **隐私与可读不独靠颜色**：状态、错误、过期与密码字符歧义（`0/O`、`1/l/I`）同时使用颜色、文字、等宽分色与图标/形状表达。
 
-## 2. 色彩与深浅双色体系
+## 2. 色彩与三套主题（浅色 / 深色 / 纯黑 OLED）
 
-- **双层隔离**：所有组件只允许消费 `ThemeColors` 语义令牌，禁止在界面代码中写死十六进制颜色或直接引用色阶编号。
-- **品牌色（金库青蓝 `#1d6f8a`）**：用于页面唯一主操作、当前选中标签与交互焦点。
-- **三层文本约束**：严格限定为 `text`（主内容）、`textSecondary`（次级说明与账号副标题）、`textMuted`（元信息与弱提示），三层均通过 WCAG AA（≥ 4.5:1）自动校验。
-- **表面与层级**：浅色画布为冷雾蓝灰 `#f2f5fa`，卡片为纯白 `#ffffff` 配柔和投影；输入框采用 `surfaceNested` 填充态。深色禁用纯黑 `#000000`，按物理深度逐级抬升：`surfaceSunken (#070b10)` < `background (#0b0f15)` < `surface (#141a22)` < `surfaceRaised (#1b222d)` < `surfaceNested (#202834)`，卡片与悬浮底栏使用细描边而非投影。
-- **交互状态与表面语义令牌**：
-  - `borderSubtle`：输入框、列表卡片与分组行默认 `1px` 细描边（浅色 `#e8edf4` / 深色 `#222a36`）；
-  - `surfacePressed`：按压态背景；`ripple` / `dangerRipple`：常规与危险态 Android 原生波纹色；
-  - `dangerPressed`：危险主按钮按压色；`switchThumb`：开关滑块高对比前景；
-  - `scrim`：抽屉遮罩层；`focusRing` / `focusRingBg`：输入焦点环与极淡高亮底；
-  - 浅色模式卡片与主按钮使用柔和投影（`elevation.sm` / `md`），深色模式靠明度抬升 + 细描边表达层级，二者只选其一，不同时叠加。
-- **密码字符语义分色**：详情明文、全屏大字模式与生成器预览按字符类型着色，消除 `0/O`、`1/l/I` 视觉歧义：
-  - `syntaxLetter`：主文本色；`syntaxDigit`：冷蓝/青蓝；`syntaxSymbol`：暖琥珀。
-  - 三类字符色在 `surface` 与 `surfaceSunken` 上均纳入 `ContrastTokenTest` 的 80 组 WCAG AA 校验。
-- **条目确定性头像色板（`avatarPalette`）**：6 组低饱和柔和底色 + 高对比前景（青蓝、松绿、靛紫、琥珀、珊瑚、石墨），按条目标题/域名哈希确定性映射，深浅色独立配对并通过 ≥ 4.5:1 校验；默认 `iconId`（`0/1`）回退至确定性首字母头像，高辨识分类图标（`19/23/37/48/62`）映射语义矢量图标。
-- **状态语义不独靠颜色**：同步状态、冲突、过期与安全提示必须同时使用文字、图标/角标与颜色三通道表达。
+中性色锚定冷建筑石板灰（色相 ~218°），品牌色为深海青蓝（`primary.600` `#0f5e73` 浅色 / `primary.400` `#49b5cf` 深色与纯黑 OLED）。
 
-## 3. 排版、字重与间距阶梯
+| 语义角色 | 浅色 (`light`) | 深色 (`dark`) | 纯黑 (`oled`) | 用途 |
+| --- | --- | --- | --- | --- |
+| `background` | `#f6f7f9` | `#0e1116` | `#000000` | 全局画布 |
+| `surface` | `#ffffff` | `#151921` | `#0b0d11` | 分组卡片与列表容器 |
+| `surfaceRaised` | `#ffffff` | `#1c222c` | `#13171f` | 悬浮提示与弹层表面 |
+| `surfaceNested` | `#eef1f5` | `#212834` | `#1a202b` | 填充式输入框、密码展示槽、图标底 |
+| `surfaceSunken` | `#e6ebf1` | `#090b0f` | `#000000` | 滑块/开关/进度槽 |
+| `borderSubtle` / `borderStrong` | `#e5e9ef` / `#bcc5d1` | `#202733` / `#3d4758` | `#1b212c` / `#364050` | 结构细描边 / 描边按钮与聚焦 |
+| `action` / `actionText` | `#0f5e73` / `#ffffff` | `#49b5cf` / `#091318` | `#49b5cf` / `#091318` | 页面唯一主操作与活跃指示 |
+| `success` / `warning` / `danger` / `info` | 翡翠绿 / 琥珀金 / 建筑红 / 钢靛蓝 | 高明度低饱和对应色 | 同深色 | 四维语义状态（与青蓝主色明显拉开色相） |
+| `syntaxLetter` / `Digit` / `Symbol` | `#0e1116` / `#1e4fa3` / `#9a4d00` | `#f3f5f8` / `#7cc1d3` / `#f5b951` | 同深色 | 密码分色（详情、大字、生成器、历史、受保护字段全量覆盖） |
 
-- **字号阶梯**：`12 / 14 / 16 / 18 / 20 / 24 / 30 / 32` px（`24px` 用于页面主标题与解锁页标题，`30px` 用于全屏大字密码），不发明阶梯外字号。
-- **仅两种字重**：常规 `400`（正文与辅助文字）与半粗 `600`（标题、标签与按钮），绝不使用细体（< 400）。
-- **间距阶梯**：`4 / 8 / 12 / 16 / 20 / 24 / 32 / 48 / 64` px（严格 4pt 阶梯）。
-  - 标签到输入框 `8px`；表单字段组间距 `16px`；卡片内距 `16px`；卡片间垂直间距 `16px`；列表项水平 `16px`、垂直 `12px`。
-- **操作金字塔**：每个界面或弹窗至多 1 个主操作按钮（`primary`），其余为次级描边（`secondary`）、弱操作（`ghost`）或危险动作（`danger`）。
-- **触控底线**：所有可交互控件响应热区 ≥ `48×48dp`；紧凑胶囊视觉高度可保持 `36dp`，通过 `hitSlop` 补足热区；相邻可点控件间距 ≥ `8dp`。
+- **语义徽标 `ZvTone`**：`Neutral`（分组/一般元信息）、`Accent`（目标文件/关键选中）、`Success`（已同步/已启用/当前预设）、`Warning`（待上传/回收站/星标）、`Danger`（冲突/已过期/临近刷新）、`Info`（WebDAV/标签/提示）。
+- **确定性头像色板（`avatarPalette`）**：6 组柔和低饱和配对（`teal`/`jade`/`indigo`/`amber`/`crimson`/`slate`），优先映射 KeePass 语义分类图标（`iconId`），其余回退首字母。
 
-## 4. 图标与动效规范
+## 3. 排版、形状与间距阶梯
 
-- **矢量图标**：Android Compose 端统一使用 `ZvIcons`（Material Rounded 图标集，24×24 视口、圆润端点），覆盖底栏、列表、设置与表单语义；默认不重复朗读图标；同一语义全 App 使用唯一图标。
-- **动态交互与触觉**（遵循系统 Reduce Motion 时统一降级为淡入；所有弹簧动画可被反向手势打断）：
-  - **悬浮 Dock**：外层容器无背景，仅胶囊本体带表面；内容在 Dock 下方真实滚动。按住 Dock 横向拖动时滑动指示胶囊跟随手指，抬手切换 Tab；点击/拖动均带分段触觉。
-  - **滚动感知外壳**：向下浏览内容（finger up / content 上移）时 Dock 以弹簧向下滑出隐藏、首页标题块收起并释放空间；反向滚动立即恢复。主 FAB 在 Dock 隐藏时同步下移。路由页面隐藏 Dock 且不触发外壳反馈。
-  - **动态搜索**：首页搜索框默认折叠为锁定按钮左侧的搜索图标；点击或列表顶部继续下拉超过阈值时展开并聚焦，带 `CONFIRM` 触觉；返回键或关闭按钮收起并清空查询。
-  - **分段控件**：`ZvSegmented` 支持按住横向拖动切换，滑动指示器使用弹簧跟随，跨段带轻触反馈、提交带确认反馈；生成器中模式分段固定在顶栏下方占位，内容独立滚动。
-  - **页面过渡**：根流程（加载/来源配置/解锁/密码库）使用淡入 + 轻微缩放；主 Tab 按方向横向滑入淡入；路由栈推进/返回按方向滑入滑出；BottomSheet 进入使用 `230ms` 减速曲线上滑 + 遮罩淡入。
-  - **触觉分级**：`ZvHaptics` 统一入口——主操作/解锁/复制为 `CONFIRM`，危险/失败为 `REJECT`，开关为 `CONTEXT_CLICK`，Tab/筛选/滑块/分段/标题与 Dock 显隐为 `CLOCK_TICK`，长按拖拽为 `LONG_PRESS`；按钮、图标按钮、行、开关、标签、滑块、FAB、Dock、分段控件与弹层全部接入。
-  - TOTP 倒计时环与进度条 `100ms` 步进平滑更新；扫码识别成功四角闪成功绿 + 触觉 + `120ms` 定格。
+- **字号阶梯（`sp`，尊重系统缩放）**：`12 / 14 / 16 / 18 / 20 / 24 / 28 / 32`。
+- **三种字重**：`regular (400)`、`medium (500)`（按钮/标签/列表标题/徽标/分段）、`semibold (600)`（大标题/页头）。
+- **字距令牌（`ZvLetterSpacing`）**：`tight -0.4sp`、`snug -0.2sp`、`normal 0`、`wide 0.3sp`、`wider 0.6sp`。
+- **等宽与表格数字**：密码、TOTP 验证码、文件大小、字节数、熵值、耗时与版本号统一启用 `fontFeatureSettings = "tnum"`。
+- **圆角（`ZvRadius`）**：`xs 6dp`（徽标/图标底）、`sm 8dp`、`md 12dp`（输入框/头像/分段）、`lg 16dp`（分组卡片/列表容器）、`xl 24dp`（BottomSheet 顶角）、`full 999dp`（按钮/芯片/FAB/Dock）。
+- **描边与阴影**：`hairline 1dp`、`focus 1.5dp`、`emphasis 2dp`；`elevation` 严格限定 `0 / 1 / 2 / 6 / 10 / 18dp`。
+- **4pt 间距与 16dp 栅格**：`4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 56 / 64dp`；全站水平边距 `16dp`，列表内分隔线内缩 `70dp`（对齐正文起点），设置/菜单图标行内缩 `48dp`。
+- **触控底线**：全部可交互控件实际响应热区 `≥ 48×48dp`（如紧凑 `ZvChip` 34dp、工具栏胶囊 36dp 外包 `48dp` 点击热区）。
+- **Material 3 桥接**：`ZvTheme` 同步构建 `MaterialTheme(colorScheme, typography, shapes)`，确保系统波纹、选区句柄与无障碍语义一致。
+
+## 4. 导航、交互与安全边界
+
+- **响应式导航**：
+  - 手机（`< 768dp`）：`60dp` 实底（`c.tabBarBg` + `1dp` 细描边 + 柔和投影，防止无模糊层时文字透视残影）底部悬浮胶囊 Dock，支持按住横向拖动切 Tab 与滚动隐藏/反向恢复；配合底部三段式渐隐（`Page` `48dp`、`VaultListPanel` `56dp`、`GeneratorScreen` `64dp`）与 `LocalZvBottomChromeHeight` 动态占位。
+  - 平板/折叠屏（`>= 768dp`）：左侧 `80dp` 竖向 `NavigationRail` + 密码库 `0.42 / 0.58` Master-Detail 双栏与 `1dp` 垂直分隔线，不再悬浮手机底栏。
+- **列表工具栏与 FAB**：单行自适应分类/分组/排序/刷新栏（无横滚）；筛选面板集成「分类 / 分组 / 标签」三段筛选；`HideableFab` 从右下角原点 `0.6 → 1.0` 弹簧缩放显隐（滚动收起/搜索/只读/空表时隐藏并清除语义）。
+- **动态搜索与触觉**：标题栏锁定按钮左侧搜索入口（支持点击或列表顶部下拉展开），单一 `LaunchedEffect` 管理聚焦；`ZvHaptics` 统一分级触觉，遵循 `LocalReduceMotion` 自动降级。
+- **底部弹层 `ZvSheet`**：宿主视图树内渲染（受 `FLAG_SECURE` 保护），**仅顶部拖柄区域**响应下拉关闭（阈值 `56dp`），避免滚动长内容误关；所有高危操作（清空回收站、永久删除、删除分组、清空/删除历史、强制覆盖远端、清除受信任浏览器）及未保存编辑返回均走 `Confirm` 弹层。
+- **安全红线**：`RootStage.Unlock` 禁止保留退出动画（即时销毁敏感树）；`Editor.prefill` 不写入路由持久化状态；列表仅持 `EntryRow` 摘要；明文密码与受保护字段 20s 限时显示并配 `ZvCountdownBar`；TOTP 每秒刷新并附 `ZvTotpRing` 倒计时环（≤5s 切危险色）；`AutofillAuthActivity` 保持原生 View 隔离与 `FLAG_SECURE`。
 
 ## 5. 无障碍与文案约定
 
-- **TalkBack**：掩码密码朗读为「密码，已隐藏」，绝不让屏幕阅读器朗读圆点；`SwitchRow` 整行 `accessibilityRole="switch"`；`SegmentTabs` 使用 `tablist` / `tab`；表单错误采用 `accessibilityLiveRegion="assertive"`，Snackbar 使用 `polite`。
-- **人话微文案**：禁用 `FLAG_SECURE`、`KDF`、`StrongBox`、`SHA-256`、`ms` 分段拆分等工程术语作为主文案（专家能力收纳入二级页折叠详情）；主文案 + 必要副说明，简洁平实。
-- **安全弹层**：禁止使用脱离宿主 Activity 的原生 `Modal` 承载任何敏感内容；所有抽屉与二级页均在宿主视图树内渲染，完整受 `FLAG_SECURE` 保护。
+- **TalkBack**：掩码密码朗读「密码，已隐藏」；开关 `Role.Switch` + `toggleable`；分段与 Tab `Role.Tab` + `selected`；错误横幅 `LiveRegionMode.Assertive`；Toast/状态反馈 `LiveRegionMode.Polite`。
+- **双语与人话**：保持中英文（`zh-CN` / `en`）同步；禁用 `FLAG_SECURE` / `KDF` / `StrongBox` / `SHA-256` 等底层术语作主文案；全部文档、变更记录与新增注释使用简体中文。
 
 ## 6. 缺失处理约定
 
-- 如遇现有令牌未覆盖的视觉需求，先在 [design-tokens.json](design-tokens.json) 新增语义令牌并通过 `ContrastTokenTest` 对比度门禁校验，严禁在组件内临时硬编码色值或随意增添中间色阶。
+如现有令牌未覆盖新需求，先在 [design-tokens.json](design-tokens.json) 增补并经 `ContrastTokenTest` 验证（126 组 ≥ 4.5:1），禁止在组件内临时硬编码色值或阶梯外尺寸。

@@ -3,24 +3,34 @@ package com.zerovault.app.autofill
 import android.app.AlertDialog
 import android.app.assist.AssistStructure
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
-import android.widget.Button
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import androidx.fragment.app.FragmentActivity
+import com.zerovault.app.R
 import com.zerovault.app.core.ByteEncoding
 import com.zerovault.app.core.NativeCoreProvider
 import com.zerovault.app.core.VaultSessionRepository
@@ -31,6 +41,11 @@ import com.zerovault.app.security.KeystoreVaultManager
 import com.zerovault.app.security.SealedVaultStore
 import com.zerovault.app.storage.PrivateFileStore
 import com.zerovault.app.storage.ProfileStoreV1
+import com.zerovault.app.storage.SettingsStoreV1
+import com.zerovault.app.ui.theme.DarkColorInts
+import com.zerovault.app.ui.theme.LightColorInts
+import com.zerovault.app.ui.theme.OledColorInts
+import com.zerovault.app.ui.theme.ZvColorInts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,11 +59,11 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 /**
- * 自动填充锁定态原生认证与回填页（阶段 2，彻底脱离 RN/MainActivity）：
- * - 程序化原生 UI 输入主密码或使用生物识别硬件解封旧 sealed 信封；
+ * 自动填充锁定态原生认证与回填页（彻底脱离 Compose/MainActivity）：
+ * - 共享 design-tokens.json 生成的 ZvColorInts（自动适配浅色/深色/纯黑 OLED）；
  * - 直接调用 Rust VaultSessionRepository.unlockPrivate，0ms KDF 缓存指纹命中由 Rust 校验；
  * - 解锁后通过 NativeAutofillSessionQuery 按需读取字段并构建 FillResponse/Dataset 回填；
- * - 搜索/选择凭据使用原生列表对话框，不拉起任何 React Native 组件。
+ * - 全程受 FLAG_SECURE 保护。
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class AutofillAuthActivity : FragmentActivity() {
@@ -66,11 +81,12 @@ class AutofillAuthActivity : FragmentActivity() {
   private lateinit var query: NativeAutofillSessionQuery
   private lateinit var privateStore: PrivateFileStore
   private lateinit var keystoreManager: KeystoreVaultManager
+  private lateinit var tokens: ZvColorInts
   private var assistStructure: AssistStructure? = null
   private var completed = false
   private var passwordInput: EditText? = null
   private var statusView: TextView? = null
-  private var actionButton: Button? = null
+  private var actionButton: TextView? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -83,6 +99,7 @@ class AutofillAuthActivity : FragmentActivity() {
     query = NativeAutofillSessionQuery(repository)
     privateStore = PrivateFileStore(repository.rootDir())
     keystoreManager = KeystoreVaultManager(this)
+    tokens = resolveTokens()
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       @Suppress("DEPRECATION")
@@ -105,6 +122,64 @@ class AutofillAuthActivity : FragmentActivity() {
     super.onDestroy()
   }
 
+  private fun resolveTokens(): ZvColorInts {
+    val themeMode = runCatching { SettingsStoreV1(privateStore).loadSettings().json.optString("themeMode", "system") }.getOrDefault("system")
+    val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    return when (themeMode) {
+      "light" -> LightColorInts
+      "dark" -> DarkColorInts
+      "oled" -> OledColorInts
+      else -> if (systemDark) DarkColorInts else LightColorInts
+    }
+  }
+
+  private fun makeRoundedBg(fill: Int, stroke: Int = Color.TRANSPARENT, strokeDp: Float = 1f, radiusDp: Int = 16): GradientDrawable =
+    GradientDrawable().apply {
+      shape = GradientDrawable.RECTANGLE
+      cornerRadius = dpF(radiusDp.toFloat())
+      setColor(fill)
+      if (stroke != Color.TRANSPARENT) setStroke(dpF(strokeDp).toInt().coerceAtLeast(1), stroke)
+    }
+
+  private fun makeCapsuleButton(label: String, bg: Int, fg: Int, stroke: Int = Color.TRANSPARENT): TextView {
+    val shape = makeRoundedBg(bg, stroke, 1f, 999)
+    val ripple = RippleDrawable(ColorStateList.valueOf(tokens.ripple), shape, shape)
+    return TextView(this).apply {
+      text = label
+      setTextColor(fg)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+      gravity = Gravity.CENTER
+      minHeight = dp(48)
+      setPadding(dp(20), dp(12), dp(20), dp(12))
+      background = ripple
+      isClickable = true
+      isFocusable = true
+    }
+  }
+
+  private fun buildCardShell(): Pair<FrameLayout, LinearLayout> {
+    val backdrop = FrameLayout(this).apply {
+      setBackgroundColor(tokens.scrim)
+      setPadding(dp(20), dp(24), dp(20), dp(24))
+      setOnClickListener { finishCanceled() }
+    }
+    val card = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL
+      background = makeRoundedBg(tokens.surface, tokens.border, 1f, 20)
+      setPadding(dp(20), dp(24), dp(20), dp(20))
+      isClickable = true
+      layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.CENTER,
+      )
+    }
+    backdrop.addView(card)
+    return backdrop to card
+  }
+
   private fun showUnlockUi(copyTotpEntryId: String?, pickMode: Boolean) {
     val profile = try {
       ProfileStoreV1(privateStore).defaultProfile()
@@ -112,66 +187,88 @@ class AutofillAuthActivity : FragmentActivity() {
       showFatalUi("档案配置损坏：${t.message}")
       return
     }
-    val root = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      gravity = Gravity.CENTER_HORIZONTAL
-      setPadding(dp(24), dp(28), dp(24), dp(24))
-      setBackgroundColor(Color.WHITE)
+    val (backdrop, card) = buildCardShell()
+
+    val iconWrap = FrameLayout(this).apply {
+      background = makeRoundedBg(tokens.actionSubtle, tokens.borderSubtle, 1f, 14)
+      layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(12) }
     }
+    val shield = ImageView(this).apply {
+      setImageResource(R.drawable.ic_zerovault_shield)
+      contentDescription = null
+      layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+    }
+    iconWrap.addView(shield)
+    card.addView(iconWrap)
+
     val title = TextView(this).apply {
       text = "解锁 ZeroVault"
-      textSize = 20f
-      setTextColor(Color.BLACK)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+      setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+      setTextColor(tokens.text)
       gravity = Gravity.CENTER
     }
-    root.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(title, matchWrap())
 
     val subtitle = TextView(this).apply {
       text = profile?.optString("name", "")?.takeIf { it.isNotBlank() } ?: "默认密码库"
-      textSize = 14f
-      setTextColor(Color.DKGRAY)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setTextColor(tokens.textMuted)
       gravity = Gravity.CENTER
-      setPadding(0, dp(6), 0, dp(16))
+      setPadding(0, dp(4), 0, dp(16))
     }
-    root.addView(subtitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(subtitle, matchWrap())
 
     if (profile == null) {
       val error = TextView(this).apply {
         text = "未找到密码库档案，请先在 ZeroVault 中完成配置。"
-        setTextColor(Color.RED)
-        setPadding(0, dp(8), 0, dp(16))
+        setTextColor(tokens.dangerSubtleText)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = makeRoundedBg(tokens.dangerSubtle, tokens.dangerSubtle, 1f, 12)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
       }
-      root.addView(error)
-      val cancel = Button(this).apply { text = "关闭"; setOnClickListener { finishCanceled() } }
-      root.addView(cancel)
-      setContentView(root)
+      card.addView(error, matchWrap(bottomMargin = dp(16)))
+      val closeBtn = makeCapsuleButton("关闭", tokens.surface, tokens.text, tokens.borderStrong)
+      closeBtn.setOnClickListener { finishCanceled() }
+      card.addView(closeBtn, matchWrap())
+      setContentView(backdrop)
       return
     }
 
     val passwordMode = profile.optString("lastPasswordMode", "password")
+    val inputBg = StateListDrawable().apply {
+      addState(intArrayOf(android.R.attr.state_focused), makeRoundedBg(tokens.surfaceNested, tokens.focusRing, 1.5f, 12))
+      addState(intArrayOf(), makeRoundedBg(tokens.surfaceNested, tokens.borderSubtle, 1f, 12))
+    }
     val input = EditText(this).apply {
       hint = if (passwordMode == "empty-password") "此档案使用显式空密码，直接解锁" else "请输入主密码"
+      setHintTextColor(tokens.textMuted)
+      setTextColor(tokens.text)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+      typeface = Typeface.MONOSPACE
       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
       isSingleLine = true
+      imeOptions = EditorInfo.IME_ACTION_DONE
+      minHeight = dp(52)
+      setPadding(dp(14), dp(12), dp(14), dp(12))
+      background = inputBg
       visibility = if (passwordMode == "password") View.VISIBLE else View.GONE
     }
     passwordInput = input
-    root.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(input, matchWrap(bottomMargin = dp(10)))
 
     val status = TextView(this).apply {
-      text = "解锁后立即回填当前表单，全程不启动主界面。"
-      textSize = 13f
-      setTextColor(Color.DKGRAY)
-      setPadding(0, dp(8), 0, dp(12))
+      text = "解锁后立即回填当前表单，不启动主界面。"
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+      setTextColor(tokens.textSecondary)
+      gravity = Gravity.START
     }
     statusView = status
-    root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(status, matchWrap(bottomMargin = dp(16)))
 
-    val unlockButton = Button(this).apply {
-      text = "解锁并填充"
-    }
+    val unlockButton = makeCapsuleButton("解锁并填充", tokens.action, tokens.actionText)
     actionButton = unlockButton
-    unlockButton.setOnClickListener {
+    val triggerPasswordUnlock = {
       if (unlockButton.isEnabled) {
         val password = when (passwordMode) {
           "no-password" -> null
@@ -181,42 +278,44 @@ class AutofillAuthActivity : FragmentActivity() {
         startPasswordUnlock(profile, password, copyTotpEntryId, pickMode)
       }
     }
-    root.addView(unlockButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    unlockButton.setOnClickListener { triggerPasswordUnlock() }
+    input.setOnEditorActionListener { _, actionId, _ ->
+      if (actionId == EditorInfo.IME_ACTION_DONE) {
+        triggerPasswordUnlock()
+        true
+      } else false
+    }
+    card.addView(unlockButton, matchWrap(bottomMargin = dp(10)))
 
     val hasBiometricSealed = profile.optBoolean("biometricEnabled", false) &&
       privateStore.exists("sealed/${profile.optString("id")}.bio.json")
     if (hasBiometricSealed) {
-      val bioButton = Button(this).apply { text = "使用生物识别解锁" }
+      val bioButton = makeCapsuleButton("使用生物识别解锁", tokens.actionSubtle, tokens.actionSubtleText)
       bioButton.setOnClickListener {
         if (unlockButton.isEnabled) startBiometricUnlock(profile, copyTotpEntryId, pickMode)
       }
-      root.addView(bioButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+      card.addView(bioButton, matchWrap(bottomMargin = dp(10)))
     }
 
-    val cancelButton = Button(this).apply {
-      text = "取消"
-      setOnClickListener { finishCanceled() }
-    }
-    root.addView(cancelButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    setContentView(root)
+    val cancelButton = makeCapsuleButton("取消", tokens.surface, tokens.textSecondary, tokens.borderStrong)
+    cancelButton.setOnClickListener { finishCanceled() }
+    card.addView(cancelButton, matchWrap())
+    setContentView(backdrop)
   }
 
   private fun showFatalUi(message: String) {
-    val root = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      setPadding(dp(24), dp(24), dp(24), dp(24))
-      setBackgroundColor(Color.WHITE)
-    }
-    root.addView(TextView(this).apply {
+    val (backdrop, card) = buildCardShell()
+    card.addView(TextView(this).apply {
       text = message
-      textSize = 16f
-      setTextColor(Color.BLACK)
-    })
-    root.addView(Button(this).apply {
-      text = "关闭"
-      setOnClickListener { finishCanceled() }
-    })
-    setContentView(root)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+      setTextColor(tokens.dangerSubtleText)
+      background = makeRoundedBg(tokens.dangerSubtle, tokens.dangerSubtle, 1f, 12)
+      setPadding(dp(12), dp(12), dp(12), dp(12))
+    }, matchWrap(bottomMargin = dp(16)))
+    val closeBtn = makeCapsuleButton("关闭", tokens.surface, tokens.text, tokens.borderStrong)
+    closeBtn.setOnClickListener { finishCanceled() }
+    card.addView(closeBtn, matchWrap())
+    setContentView(backdrop)
   }
 
   private fun startPasswordUnlock(
@@ -228,6 +327,8 @@ class AutofillAuthActivity : FragmentActivity() {
     val status = statusView
     val button = actionButton
     button?.isEnabled = false
+    button?.alpha = 0.55f
+    status?.setTextColor(tokens.action)
     status?.text = "正在解锁…"
     scope.launch {
       var keyFile: ByteArray? = null
@@ -243,8 +344,10 @@ class AutofillAuthActivity : FragmentActivity() {
         passwordInput?.setText("")
         handleUnlocked(copyTotpEntryId, pickMode)
       } catch (t: Throwable) {
+        status?.setTextColor(tokens.danger)
         status?.text = friendlyError(t)
         button?.isEnabled = true
+        button?.alpha = 1f
       } finally {
         keyFile?.fill(0)
       }
@@ -255,6 +358,8 @@ class AutofillAuthActivity : FragmentActivity() {
     val status = statusView
     val button = actionButton
     button?.isEnabled = false
+    button?.alpha = 0.55f
+    status?.setTextColor(tokens.action)
     status?.text = "等待生物识别验证…"
     scope.launch {
       try {
@@ -298,15 +403,16 @@ class AutofillAuthActivity : FragmentActivity() {
         }
         handleUnlocked(copyTotpEntryId, pickMode)
       } catch (t: Throwable) {
+        status?.setTextColor(tokens.danger)
         status?.text = friendlyError(t)
         button?.isEnabled = true
+        button?.alpha = 1f
       }
     }
   }
 
   private fun loadKeyFile(profile: JSONObject, vaultId: String): ByteArray? {
     val source = profile.optJSONObject("keyFileSource") ?: return null
-    // 旧版 profiles.json 的判别字段是 kind；兼容早期/测试数据里的 type。
     val sourceKind = source.optString("kind", "").trim().ifEmpty {
       source.optString("type", "none").trim()
     }.ifEmpty { "none" }
@@ -409,9 +515,7 @@ class AutofillAuthActivity : FragmentActivity() {
               finishCanceled()
             }
           }
-          AutofillQueryResult.Locked -> {
-            showUnlockUi(copyTotpEntryId, pickMode)
-          }
+          AutofillQueryResult.Locked -> showUnlockUi(copyTotpEntryId, pickMode)
           is AutofillQueryResult.Failed -> finishCanceled()
         }
       } catch (_: Throwable) {
@@ -434,7 +538,8 @@ class AutofillAuthActivity : FragmentActivity() {
         val title = candidate.title.ifBlank { "未命名条目" }
         if (candidate.username.isBlank()) title else "$title · ${candidate.username}"
       }.toTypedArray()
-      val dialog = AlertDialog.Builder(this@AutofillAuthActivity)
+      val dialogTheme = if (tokens.isDark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+      val dialog = AlertDialog.Builder(this@AutofillAuthActivity, dialogTheme)
         .setTitle("选择要填充的凭据")
         .setItems(labels) { _, which ->
           val candidate = candidates[which]
@@ -495,5 +600,11 @@ class AutofillAuthActivity : FragmentActivity() {
     else -> t.message?.takeIf { it.isNotBlank() } ?: "解锁失败，请重试"
   }
 
+  private fun matchWrap(bottomMargin: Int = 0) =
+    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+      this.bottomMargin = bottomMargin
+    }
+
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+  private fun dpF(value: Float): Float = value * resources.displayMetrics.density
 }

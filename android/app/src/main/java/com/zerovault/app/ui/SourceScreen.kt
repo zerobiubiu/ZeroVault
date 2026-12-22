@@ -3,18 +3,22 @@ package com.zerovault.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.activity.compose.*
-import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.vault_ffi.*
+import java.util.Locale
 
 private enum class DavBrowserTarget { Vault, KeyFile }
 
@@ -73,8 +78,8 @@ private fun matchesDavTarget(name: String, target: DavBrowserTarget): Boolean =
 
 private fun formatFileSize(bytes: Long): String = when {
   bytes < 1024 -> "$bytes B"
-  bytes < 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0)
-  else -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+  bytes < 1024 * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+  else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
 internal class SourceModel(val gateway: VaultGateway) : OperationModel() {
@@ -105,7 +110,6 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
   val vm = scoped(request) { SourceModel(g) }
   val progress by vm.status.collectAsStateWithLifecycle()
   val editing = remember(request) { g.profiles.all.value.find { it.getString("id") == request.editId } }
-  val saved = remember(editing) { editing?.let { JSONObject(it.toString()) } }
   val endpoint = editing?.optJSONObject("webdav")
   val key = editing?.optJSONObject("keyFileSource")
   var tab by remember { mutableStateOf(request.tab) }
@@ -319,70 +323,87 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
       )
     }
     val c = zvColors()
-    Column(Modifier.fillMaxSize().background(c.background)) {
-      Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-        ZvIconButton(ZvIcons.Back, tr("返回", "Back"), { closeBrowser() })
-        Text(
-          if (target == DavBrowserTarget.Vault) tr("选择数据库文件", "Select vault file") else tr("选择密钥文件", "Select key file"),
-          Modifier.weight(1f).padding(horizontal = 8.dp), style = ZvType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(browserUrl, color = c.textMuted, style = ZvType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val strokePx = with(LocalDensity.current) { ZvBorderWidth.hairline.toPx() }
+    PageFixed(
+      title = if (target == DavBrowserTarget.Vault) tr("选择数据库文件", "Select vault file") else tr("选择密钥文件", "Select key file"),
+      back = { closeBrowser() },
+    ) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = ZvSpace.s4, vertical = ZvSpace.s2), verticalArrangement = Arrangement.spacedBy(ZvSpace.s2)) {
+        Text(browserUrl, color = c.textMuted, style = ZvType.mono, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Chips {
-          ZvChip(tr("上一级", "Up"), false, enabled = parent != null && !browserLoading) {
+          ZvChip(tr("上一级", "Up"), false, enabled = parent != null && !browserLoading, horizontalPadding = ZvSpace.s3) {
             parent?.let { loadDirectory(target, it) }
           }
-          ZvChip(tr("根目录", "Root"), crumbs.second.isEmpty()) {
+          ZvChip(tr("根目录", "Root"), crumbs.second.isEmpty(), horizontalPadding = ZvSpace.s3) {
             if (!browserLoading) loadDirectory(target, "${crumbs.first}/")
           }
           crumbs.second.forEachIndexed { index, segment ->
             val crumbUrl = "${crumbs.first}/" + crumbs.second.take(index + 1).joinToString("/") + "/"
-            ZvChip(Uri.decode(segment), index == crumbs.second.lastIndex) {
+            ZvChip(Uri.decode(segment), index == crumbs.second.lastIndex, horizontalPadding = ZvSpace.s3) {
               if (!browserLoading) loadDirectory(target, crumbUrl)
             }
           }
         }
-        if (browserLoading) Text(tr("加载中…", "Loading…"), color = c.textMuted, style = ZvType.meta)
-        browserError?.let { ZvBanner(it, true) }
+        if (browserLoading) ZvBanner(tr("正在读取目录…", "Loading directory…"), tone = ZvTone.Info)
+        browserError?.let { ZvBanner(it, tone = ZvTone.Danger) }
       }
       if (!browserLoading && browserError == null && sorted.isEmpty()) {
         ZvEmpty(
-          tr("此目录下没有可浏览的文件。", "No files to browse here"),
+          tr("此目录下没有可浏览的文件", "No files in this directory"),
           tr("返回上一级或检查目录地址。", "Go up a folder or check the directory URL."),
           icon = ZvIcons.FolderOpen,
         )
       } else {
         LazyColumn(
           Modifier.weight(1f).fillMaxWidth(),
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s2),
         ) {
-          items(sorted, key = { it.url }) { item ->
+          itemsIndexed(sorted, key = { _, it -> it.url }) { index, item ->
+            val first = index == 0
+            val last = index == sorted.lastIndex
             val displayName = item.name.ifBlank { Uri.decode(item.url.substringAfterLast('/')).ifBlank { item.url } }
             val matches = !item.isDirectory && matchesDavTarget(displayName, target)
             val subtitle = if (item.isDirectory) tr("目录", "Folder")
               else item.size?.let { formatFileSize(it.toLong()) } ?: tr("文件", "File")
-            val trailing = if (item.isDirectory) tr("打开", "Open")
-              else if (matches) (if (target == DavBrowserTarget.Vault) "KDBX" else tr("密钥", "Key"))
-              else tr("选择", "Select")
-            Box(Modifier.fillMaxWidth().zvCardSurface(c, ZvShape.card, ZvElevation.xs).padding(horizontal = 16.dp)) {
-              ZvRow(
-                displayName, subtitle, trailing, showChevron = item.isDirectory,
-                icon = if (item.isDirectory) ZvIcons.Folder else ZvIcons.File,
-              ) {
-                if (!browserLoading) {
-                  if (item.isDirectory) loadDirectory(target, item.url)
-                  else {
-                    if (target == DavBrowserTarget.Vault) {
-                      address = item.url
-                      if (name.isBlank()) name = displayName.removeSuffix(".kdbx").removeSuffix(".KDBX")
-                    } else keyAddress = item.url
-                    status = ""
-                    closeBrowser()
+            val rowShape = when {
+              first && last -> ZvShape.card
+              first -> androidx.compose.foundation.shape.RoundedCornerShape(topStart = ZvRadius.lg, topEnd = ZvRadius.lg)
+              last -> androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = ZvRadius.lg, bottomEnd = ZvRadius.lg)
+              else -> androidx.compose.ui.graphics.RectangleShape
+            }
+            val borderCol = c.borderSubtle
+            Column(
+              Modifier.fillMaxWidth().clip(rowShape).background(c.surface).drawBehind {
+                drawLine(borderCol, Offset(strokePx / 2f, 0f), Offset(strokePx / 2f, size.height), strokePx)
+                drawLine(borderCol, Offset(size.width - strokePx / 2f, 0f), Offset(size.width - strokePx / 2f, size.height), strokePx)
+                if (first) drawLine(borderCol, Offset(0f, strokePx / 2f), Offset(size.width, strokePx / 2f), strokePx)
+                if (last) drawLine(borderCol, Offset(0f, size.height - strokePx / 2f), Offset(size.width, size.height - strokePx / 2f), strokePx)
+              },
+            ) {
+              Box(Modifier.padding(horizontal = ZvSpace.s4)) {
+                ZvRow(
+                  displayName,
+                  subtitle,
+                  showChevron = item.isDirectory,
+                  icon = if (item.isDirectory) ZvIcons.Folder else ZvIcons.File,
+                  trailingBadge = if (matches) ({
+                    ZvBadge(if (target == DavBrowserTarget.Vault) "KDBX" else tr("密钥", "Key"), tone = ZvTone.Accent)
+                  }) else null,
+                ) {
+                  if (!browserLoading) {
+                    if (item.isDirectory) loadDirectory(target, item.url)
+                    else {
+                      if (target == DavBrowserTarget.Vault) {
+                        address = item.url
+                        if (name.isBlank()) name = displayName.removeSuffix(".kdbx").removeSuffix(".KDBX")
+                      } else keyAddress = item.url
+                      status = ""
+                      closeBrowser()
+                    }
                   }
                 }
               }
+              if (!last) ZvDivider(startIndent = 64.dp)
             }
           }
         }
@@ -408,9 +429,12 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
           val base = directoryUrl(stripFileNameToDir(v))
           if (address.isNotBlank() && base != stripFileNameToDir(address)) address = ""
           if (shared && keyAddress.isNotBlank() && base != stripFileNameToDir(keyAddress)) keyAddress = ""
-        }, hint = tr("例如 https://dav.example.com/dav/", "e.g. https://dav.example.com/dav/"), leadingIcon = ZvIcons.Cloud)
+        }, hint = "https://dav.example.com/dav/", leadingIcon = ZvIcons.Cloud)
         ZvField(tr("用户名", "Username"), account, { account = it }, leadingIcon = ZvIcons.Person)
-        ZvField(if (editing == null) tr("WebDAV 密码", "WebDAV password") else tr("密码（留空保留原账号凭据）", "Password (blank keeps current credentials)"), webPass, { webPass = it }, true)
+        ZvField(
+          if (editing == null) tr("WebDAV 密码", "WebDAV password") else tr("密码（留空保留原凭据）", "Password (blank keeps)"),
+          webPass, { webPass = it }, secret = true, leadingIcon = ZvIcons.Key,
+        )
         ZvSwitch(tr("允许局域网明文 HTTP", "Allow local HTTP"), allow) { allow = it }
         ZvButton(tr("测试连接", "Test connection"), {
           val testUrl = directoryUrl(stripFileNameToDir(serverUrl))
@@ -424,99 +448,90 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
             }
           }
         }, secondary = true, icon = ZvIcons.Sync)
-        if (status.isNotEmpty()) Text(status, color = c.textSecondary, style = ZvType.meta)
+        if (status.isNotEmpty()) ZvBanner(status, tone = ZvTone.Success)
         ZvDivider()
-        Text(tr("数据库文件", "Vault file"), color = c.textSecondary, style = ZvType.label)
-        Text(
-          if (address.isNotBlank()) address.substringAfterLast('/').ifBlank { address } else tr("尚未选择数据库文件", "No vault file selected"),
-          color = if (address.isNotBlank()) c.text else c.textMuted,
-          style = if (address.isNotBlank()) ZvType.bodyStrong else ZvType.meta,
-          maxLines = 2, overflow = TextOverflow.Ellipsis,
+        ZvKvRow(
+          label = tr("已选数据库文件", "Vault file"),
+          value = if (address.isNotBlank()) address else tr("尚未选择", "Not selected"),
+          stacked = true,
+          mono = address.isNotBlank(),
+          valueColor = if (address.isNotBlank()) c.text else c.textMuted,
         )
-        if (address.isNotBlank()) {
-          Text(address, color = c.textMuted, style = ZvType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
         ZvButton(
-          if (address.isBlank()) tr("浏览并选择 .kdbx 文件", "Browse and select .kdbx")
-          else tr("重新选择数据库文件", "Choose a different vault file"),
+          if (address.isBlank()) tr("浏览并选择 .kdbx 文件", "Browse for .kdbx") else tr("更换数据库文件", "Change vault file"),
           { openBrowser(DavBrowserTarget.Vault, address.ifBlank { serverUrl }) },
-          secondary = true, icon = ZvIcons.FolderOpen,
+          tonal = true, icon = ZvIcons.FolderOpen,
         )
       } else if (!create) {
         if (file.isNotEmpty()) {
-          Text(tr("数据库文件", "Vault file"), color = c.textSecondary, style = ZvType.label)
-          Text(fileName.ifBlank { file.substringAfterLast('/') }, color = c.text, style = ZvType.bodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          ZvKvRow(tr("数据库文件", "Vault file"), fileName.ifBlank { file.substringAfterLast('/') }, stacked = true)
         }
-        ZvButton(tr("选择 .kdbx 文件", "Choose .kdbx file"), { choose.launch(arrayOf("*/*")) }, secondary = true, icon = ZvIcons.FolderOpen)
+        ZvButton(tr("选择 .kdbx 文件", "Choose .kdbx file"), { choose.launch(arrayOf("*/*")) }, tonal = true, icon = ZvIcons.FolderOpen)
       } else {
-        Text(tr("KDBX 版本", "KDBX version"), color = c.textSecondary, style = ZvType.label)
-        ChipsWrap {
-          listOf(FfiKdbxVersion.KDBX41 to "4.1", FfiKdbxVersion.KDBX40 to "4.0", FfiKdbxVersion.KDBX31 to "3.1").forEach { (v, label) ->
-            ZvChip("KDBX $label", format == v, horizontalPadding = 12.dp) { format = v }
-          }
-        }
+        Text(tr("KDBX 格式版本", "KDBX version"), color = c.textSecondary, style = ZvType.label)
+        ZvSegmented(
+          listOf(FfiKdbxVersion.KDBX41.name to "4.1", FfiKdbxVersion.KDBX40.name to "4.0", FfiKdbxVersion.KDBX31.name to "3.1"),
+          format.name,
+        ) { id -> format = FfiKdbxVersion.valueOf(id) }
       }
     }
     ZvSectionTitle(tr("密钥文件", "Key file"))
     ZvCard {
-      ChipsWrap {
-        listOf("none" to tr("无", "None"), "local-saf" to tr("本地", "Local"), "webdav" to "WebDAV").forEach { (id, label) ->
-          ZvChip(label, keyMode == id, horizontalPadding = 12.dp) { keyMode = id; if (id == "none") keyOnly = false }
-        }
-      }
+      ZvSegmented(
+        listOf("none" to tr("无", "None"), "local-saf" to tr("本地", "Local"), "webdav" to "WebDAV"),
+        keyMode,
+      ) { id -> keyMode = id; if (id == "none") keyOnly = false }
       if (keyMode == "local-saf") {
-        if (keyName.isNotBlank()) Text(keyName, color = c.text, style = ZvType.bodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (keyName.isNotBlank()) ZvKvRow(tr("已选密钥文件", "Selected key file"), keyName, stacked = true)
         ZvButton(keyName.ifBlank { tr("选择密钥文件", "Choose key file") }, { chooseKey.launch(arrayOf("*/*")) }, secondary = true, icon = ZvIcons.Key)
-        if (create) ZvButton(tr("生成并另存 .keyx", "Generate .keyx"), { saveKey.launch("${name.ifBlank { "ZeroVault" }}.keyx") }, secondary = true, icon = ZvIcons.Key)
+        if (create) ZvButton(tr("生成并另存 .keyx", "Generate .keyx"), { saveKey.launch("${name.ifBlank { "ZeroVault" }}.keyx") }, tonal = true, icon = ZvIcons.Key)
       }
       if (keyMode == "webdav") {
-        if (remote) ZvSwitch(tr("沿用同源密码库账号", "Use same-origin vault credentials"), reuse) {
-          reuse = it
-          keyAddress = ""
-          status = ""
+        if (remote) ZvSwitch(tr("沿用密码库服务器账号", "Use vault credentials"), reuse) {
+          reuse = it; keyAddress = ""; status = ""
         }
         if (!shared) {
-          ZvField(tr("密钥文件服务器地址", "Key file server URL"), keyServerUrl, { v ->
+          ZvField(tr("密钥文件服务器地址", "Key server URL"), keyServerUrl, { v ->
             keyServerUrl = v
             if (keyAddress.isNotBlank() && directoryUrl(stripFileNameToDir(v)) != stripFileNameToDir(keyAddress)) keyAddress = ""
-          }, hint = tr("例如 https://dav.example.com/dav/", "e.g. https://dav.example.com/dav/"), leadingIcon = ZvIcons.Cloud)
+          }, hint = "https://dav.example.com/dav/", leadingIcon = ZvIcons.Cloud)
           ZvField(tr("独立账号", "Key file account"), keyAccount, { keyAccount = it }, leadingIcon = ZvIcons.Person)
-          ZvField(tr("独立密码", "Key file password"), keyPass, { keyPass = it }, true)
-          ZvSwitch(tr("允许密钥文件通过局域网 HTTP 传输", "Allow local HTTP for key file"), keyHttp) { keyHttp = it }
+          ZvField(tr("独立密码", "Key file password"), keyPass, { keyPass = it }, secret = true, leadingIcon = ZvIcons.Key)
+          ZvSwitch(tr("允许密钥文件通过 HTTP", "Allow HTTP for key file"), keyHttp) { keyHttp = it }
         }
-        Text(tr("已选密钥文件", "Selected key file"), color = c.textSecondary, style = ZvType.label)
-        Text(
-          if (keyAddress.isNotBlank()) keyAddress.substringAfterLast('/').ifBlank { keyAddress } else tr("尚未选择密钥文件", "No key file selected"),
-          color = if (keyAddress.isNotBlank()) c.text else c.textMuted,
-          style = if (keyAddress.isNotBlank()) ZvType.bodyStrong else ZvType.meta,
-          maxLines = 2, overflow = TextOverflow.Ellipsis,
+        ZvKvRow(
+          label = tr("已选密钥文件", "Selected key file"),
+          value = if (keyAddress.isNotBlank()) keyAddress else tr("尚未选择", "Not selected"),
+          stacked = true,
+          mono = keyAddress.isNotBlank(),
+          valueColor = if (keyAddress.isNotBlank()) c.text else c.textMuted,
         )
-        if (keyAddress.isNotBlank()) {
-          Text(keyAddress, color = c.textMuted, style = ZvType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
         ZvButton(
-          if (keyAddress.isBlank()) tr("浏览并选择密钥文件", "Browse and select key file")
-          else tr("重新选择密钥文件", "Choose a different key file"),
+          if (keyAddress.isBlank()) tr("浏览并选择密钥文件", "Browse for key file") else tr("更换密钥文件", "Change key file"),
           { openBrowser(DavBrowserTarget.KeyFile, keyAddress.ifBlank { if (shared) serverUrl else keyServerUrl }) },
-          secondary = true, icon = ZvIcons.Cloud,
+          tonal = true, icon = ZvIcons.Cloud,
         )
       }
-      if (remote || keyMode == "webdav") ZvSwitch(tr("使用设备密钥保存服务器凭据", "Seal server credentials on this device"), cache) { cache = it }
+      if (remote || keyMode == "webdav") ZvSwitch(tr("使用设备密钥保存服务器凭据", "Seal server credentials on device"), cache) { cache = it }
     }
     if (editing == null) {
       ZvSectionTitle(tr("主密码与解锁", "Master password & unlock"))
       ZvCard {
         if (keyMode != "none") ZvSwitch(tr("仅使用密钥文件", "Key file only"), keyOnly) { keyOnly = it }
         if (!keyOnly) {
-          ZvField(tr("主密码", "Master password"), password, { password = it }, true)
+          ZvField(tr("主密码", "Master password"), password, { password = it }, secret = true, leadingIcon = ZvIcons.Key)
           if (create) {
-            ZvField(tr("确认主密码", "Confirm password"), repeat, { repeat = it }, true)
+            ZvField(tr("确认主密码", "Confirm password"), repeat, { repeat = it }, secret = true, leadingIcon = ZvIcons.Key)
             if (password.isEmpty()) ZvSwitch(tr("允许显式空密码", "Allow empty password"), empty) { empty = it }
             ZvButton(tr("生成六词主密码", "Generate six words"), {
               vm.runIo({ password = it; repeat = it; status = it }) { generatePassphrase(FfiPassphraseOptions(6u, "-", true, true)) }
             }, secondary = true, icon = ZvIcons.AutoAwesome)
-            if (status.isNotBlank()) PasswordGlyphs(status, false)
-            Text(tr("主密码无法找回，请妥善保存。", "A lost master password cannot be recovered."), color = c.warning, style = ZvType.meta)
+            if (status.isNotBlank()) {
+              Box(Modifier.fillMaxWidth().clip(ZvShape.control).background(c.surfaceNested).padding(ZvSpace.s3)) {
+                PasswordGlyphs(status, masked = false, style = ZvType.mono)
+              }
+            }
+            ZvBanner(tr("主密码无法找回，请妥善保存。", "A lost master password cannot be recovered."), tone = ZvTone.Warning)
           }
         }
       }
@@ -525,10 +540,12 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
     if (create) {
       ZvButton(tr("创建并另存 .kdbx", "Create .kdbx file"), { if (validate()) save.launch("${name.ifBlank { "ZeroVault" }}.kdbx") }, enabled = !progress.busy, icon = ZvIcons.Add)
       ZvButton(tr("仅在本机创建", "Create on this device only"), { submit() }, enabled = !progress.busy, secondary = true)
-      Text(tr("仅在本机创建的库会随应用卸载而删除，请及时导出备份。", "Uninstalling deletes device-only vaults. Export a backup."), color = c.textMuted, style = ZvType.meta)
-    } else ZvButton(
-      if (editing == null) tr("保存并解锁", "Save and unlock") else tr("保存来源", "Save source"),
-      { submit() }, enabled = !progress.busy, icon = ZvIcons.Check,
-    )
+      Text(tr("仅在本机创建的库会随卸载删除，请及时导出备份。", "Uninstalling deletes device-only vaults. Export a backup."), color = c.textMuted, style = ZvType.caption)
+    } else {
+      ZvButton(
+        if (editing == null) tr("保存并解锁", "Save and unlock") else tr("保存来源", "Save source"),
+        { submit() }, enabled = !progress.busy, icon = ZvIcons.Check,
+      )
+    }
   }
 }

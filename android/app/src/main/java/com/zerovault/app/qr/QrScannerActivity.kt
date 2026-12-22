@@ -44,6 +44,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.zerovault.app.ui.theme.ZvScannerColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,10 +66,6 @@ class QrScannerActivity : AppCompatActivity() {
 
   companion object {
     const val EXTRA_QR_TEXT = "com.zerovault.app.extra.QR_TEXT"
-    private const val COLOR_BRAND_CYAN = 0xFF31A6C7.toInt()
-    private const val COLOR_BRAND_CYAN_LIGHT = 0xFF6AC8DF.toInt()
-    private const val COLOR_SUCCESS_GREEN = 0xFF5DE0BC.toInt()
-    private const val COLOR_PILL_DARK = 0x660E1218
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -171,7 +168,7 @@ class QrScannerActivity : AppCompatActivity() {
         setStroke(dp(1), strokeColor)
       }
     }
-    return RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, shape)
+    return RippleDrawable(ColorStateList.valueOf(ZvScannerColors.ripple), shape, shape)
   }
 
   private fun styleCapsuleButton(view: TextView) {
@@ -183,7 +180,7 @@ class QrScannerActivity : AppCompatActivity() {
 
   private fun buildScannerLayout(): View {
     val root = FrameLayout(this).apply {
-      setBackgroundColor(Color.BLACK)
+      setBackgroundColor(ZvScannerColors.backdrop)
     }
 
     previewView = PreviewView(this).apply {
@@ -219,8 +216,8 @@ class QrScannerActivity : AppCompatActivity() {
     val closeBtn = TextView(this).apply {
       text = "关闭"
       contentDescription = "关闭扫码"
-      setTextColor(Color.WHITE)
-      background = makePillBackground(COLOR_PILL_DARK)
+      setTextColor(ZvScannerColors.text)
+      background = makePillBackground(ZvScannerColors.pillBg)
       styleCapsuleButton(this)
       setOnClickListener {
         setResult(Activity.RESULT_CANCELED)
@@ -230,7 +227,7 @@ class QrScannerActivity : AppCompatActivity() {
 
     val titleView = TextView(this).apply {
       text = "扫描 2FA 二维码"
-      setTextColor(Color.WHITE)
+      setTextColor(ZvScannerColors.text)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
       gravity = Gravity.CENTER
       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -239,8 +236,8 @@ class QrScannerActivity : AppCompatActivity() {
     torchButton = TextView(this).apply {
       text = "手电筒"
       contentDescription = "切换手电筒"
-      setTextColor(Color.WHITE)
-      background = makePillBackground(COLOR_PILL_DARK)
+      setTextColor(ZvScannerColors.text)
+      background = makePillBackground(ZvScannerColors.pillBg)
       styleCapsuleButton(this)
       visibility = View.INVISIBLE
       setOnClickListener {
@@ -249,8 +246,8 @@ class QrScannerActivity : AppCompatActivity() {
           torchEnabled = !torchEnabled
           cam.cameraControl.enableTorch(torchEnabled)
           text = if (torchEnabled) "关灯" else "手电筒"
-          setTextColor(if (torchEnabled) 0xFF0E1218.toInt() else Color.WHITE)
-          background = makePillBackground(if (torchEnabled) COLOR_BRAND_CYAN else COLOR_PILL_DARK)
+          setTextColor(if (torchEnabled) ZvScannerColors.textOnAccent else ZvScannerColors.text)
+          background = makePillBackground(if (torchEnabled) ZvScannerColors.cornerIdle else ZvScannerColors.pillBg)
         }
       }
     }
@@ -274,7 +271,7 @@ class QrScannerActivity : AppCompatActivity() {
 
     statusLabel = TextView(this).apply {
       text = "将 2FA 二维码放入取景框内自动识别"
-      setTextColor(0xE6FFFFFF.toInt())
+      setTextColor(ZvScannerColors.textMuted)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
       gravity = Gravity.CENTER
       setPadding(dp(8), dp(0), dp(8), dp(16))
@@ -283,9 +280,9 @@ class QrScannerActivity : AppCompatActivity() {
     val galleryBtn = TextView(this).apply {
       text = "从相册选择二维码图片"
       contentDescription = "从相册选择二维码图片"
-      setTextColor(Color.WHITE)
+      setTextColor(ZvScannerColors.text)
       gravity = Gravity.CENTER
-      background = makePillBackground(0xCC195B7B.toInt(), COLOR_BRAND_CYAN_LIGHT)
+      background = makePillBackground(ZvScannerColors.pillActionBg, ZvScannerColors.pillActionStroke)
       styleCapsuleButton(this)
       minWidth = dp(220)
       setOnClickListener {
@@ -296,9 +293,9 @@ class QrScannerActivity : AppCompatActivity() {
     settingsButton = TextView(this).apply {
       text = "前往系统设置"
       contentDescription = "前往系统设置开启相机权限"
-      setTextColor(Color.WHITE)
+      setTextColor(ZvScannerColors.text)
       gravity = Gravity.CENTER
-      background = makePillBackground(0x990E1218.toInt(), 0x99FFFFFF.toInt())
+      background = makePillBackground(ZvScannerColors.pillBg, ZvScannerColors.pillOutlineStroke)
       styleCapsuleButton(this)
       minWidth = dp(220)
       visibility = View.GONE
@@ -492,31 +489,31 @@ class QrScannerActivity : AppCompatActivity() {
     // 全部尺寸按设备密度换算，避免高分屏取景框过小、描边过细
     private val density = resources.displayMetrics.density
     private val scrimPaint = Paint().apply {
-      color = 0x990E1218.toInt()
+      color = ZvScannerColors.scrim
       style = Paint.Style.FILL
     }
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = 0x66FFFFFF
+      color = ZvScannerColors.frameStroke
       style = Paint.Style.STROKE
       strokeWidth = 1.5f * density
     }
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = COLOR_BRAND_CYAN
+      color = ZvScannerColors.cornerIdle
       style = Paint.Style.STROKE
-      strokeWidth = 4f * density
+      strokeWidth = 3.5f * density
       strokeCap = Paint.Cap.ROUND
     }
     private val successFillPaint = Paint().apply {
-      color = 0x225DE0BC
+      color = ZvScannerColors.successTint
       style = Paint.Style.FILL
     }
     private var success = false
 
     fun showSuccess() {
       success = true
-      cornerPaint.color = COLOR_SUCCESS_GREEN
-      cornerPaint.strokeWidth = 5f * density
-      framePaint.color = 0xAA5DE0BC.toInt()
+      cornerPaint.color = ZvScannerColors.cornerSuccess
+      cornerPaint.strokeWidth = 4.5f * density
+      framePaint.color = ZvScannerColors.cornerSuccess
       framePaint.strokeWidth = 2f * density
       invalidate()
     }

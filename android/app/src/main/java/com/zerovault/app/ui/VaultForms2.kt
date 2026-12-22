@@ -1,25 +1,24 @@
 package com.zerovault.app.ui
 
 import android.net.Uri
-import androidx.fragment.app.FragmentActivity
-import com.zerovault.app.security.BiometricUnlockSecret
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.zerovault.app.network.WebDavSyncClient
+import com.zerovault.app.security.BiometricUnlockSecret
 import com.zerovault.app.ui.app.*
 import com.zerovault.app.ui.components.*
 import com.zerovault.app.ui.theme.*
@@ -30,6 +29,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.vault_ffi.*
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+internal data class BackupEntryInfo(val name: String, val sizeBytes: Long, val modifiedAt: Long)
 
 internal class SettingsModel(val root: ProfilesViewModel, val vault: OpenVault) : ViewModel() {
   val settings = root.gateway.profiles.settings
@@ -37,7 +42,7 @@ internal class SettingsModel(val root: ProfilesViewModel, val vault: OpenVault) 
   val crypto = MutableStateFlow<FfiCryptoSettings?>(null)
   val timing = MutableStateFlow<FfiUnlockTiming?>(null)
   val info = MutableStateFlow<FfiVaultInfo?>(null)
-  val backups = MutableStateFlow<List<String>>(emptyList())
+  val backups = MutableStateFlow<List<BackupEntryInfo>>(emptyList())
   val busy = MutableStateFlow(false)
   val error = MutableStateFlow<String?>(null)
   val message = MutableStateFlow<String?>(null)
@@ -65,8 +70,11 @@ internal class SettingsModel(val root: ProfilesViewModel, val vault: OpenVault) 
   }
 
   fun refreshBackups() {
-    val dir = java.io.File(vault.gateway.files.root, "backups")
-    backups.value = dir.listFiles()?.filter { it.isFile }?.map { it.name }?.sorted() ?: emptyList()
+    val dir = File(vault.gateway.files.root, "backups")
+    backups.value = dir.listFiles()?.filter { it.isFile }
+      ?.map { BackupEntryInfo(it.name, it.length(), it.lastModified()) }
+      ?.sortedByDescending { it.modifiedAt }
+      ?: emptyList()
   }
 
   fun enableBiometric(activity: FragmentActivity, currentPassword: String) {
@@ -202,18 +210,14 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
     return FfiSyncMeta(opt("baseHash"), opt("baseEtag"), opt("localHash"), opt("lastSyncedAt"), state)
   }
 
-  private fun saveMeta(profile: JSONObject, m: FfiSyncMeta) {
+  private fun saveMeta(m: FfiSyncMeta) {
     vault.profiles.update(vault.id) {
-      it.put("syncMeta", JSONObject().put("baseHash", m.baseHash ?: JSONObject.NULL).put("baseEtag", m.baseEtag ?: JSONObject.NULL)
-        .put("localHash", m.localHash ?: JSONObject.NULL).put("lastSyncedAt", m.lastSyncedAt ?: JSONObject.NULL)
-        .put("state", m.state.name.lowercase()))
+      it.put("syncMeta", metaJson(m))
     }
   }
 
-  private fun endpoint(profile: JSONObject): Pair<JSONObject, JSONObject> {
-    val web = profile.optJSONObject("webdav") ?: error(msg("当前库不是 WebDAV 来源", "This vault is not a WebDAV source"))
-    return web to JSONObject(web.toString())
-  }
+  private fun endpoint(profile: JSONObject): JSONObject =
+    profile.optJSONObject("webdav") ?: error(msg("当前库不是 WebDAV 来源", "This vault is not a WebDAV source"))
 
   private fun client(web: JSONObject) = WebDavSyncClient(vault.gateway.dav.transport, web.optInt("timeoutMs", 15000))
 
@@ -223,7 +227,7 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
     viewModelScope.launch {
       try {
         val profile = vault.profile
-        val (rawWeb, _) = endpoint(profile)
+        val rawWeb = endpoint(profile)
         val web = JSONObject(rawWeb.toString()).put("url", vault.gateway.dav.validate(rawWeb))
         val allow = web.optBoolean("allowInsecureHttp", false)
         val meta = meta(profile)
@@ -237,20 +241,20 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
             val bytes = outcome.remoteBytes ?: error(msg("远端没有返回数据", "Remote returned no data"))
             vault.gateway.files.writeAtomic(vault.path, bytes)
             vault.read { it.reloadPrivate(vault.gateway.files.root.path, vault.path) }
-            saveMeta(profile, outcome.syncMeta)
+            saveMeta(outcome.syncMeta)
             message.value = msg("已同步远端更新", "Remote updates synced")
           }
           FfiPullOutcomeKind.CONFLICT -> {
             val bytes = outcome.remoteBytes ?: error(msg("远端没有返回冲突副本", "Remote returned no conflict copy"))
             conflict.value = ConflictRemote(bytes, outcome.remoteHash ?: "", outcome.remoteEtag)
-            vault.profiles.update(vault.id) { it.put("syncMeta", metaJson(outcome.syncMeta)) }
+            saveMeta(outcome.syncMeta)
             message.value = msg("发现远端冲突，请处理", "Remote conflict detected; resolve it below")
           }
           FfiPullOutcomeKind.LOCAL_AHEAD -> {
-            saveMeta(profile, outcome.syncMeta)
+            saveMeta(outcome.syncMeta)
             message.value = msg("本地领先远端，可稍后上传", "Local copy is ahead; upload later")
           }
-          FfiPullOutcomeKind.UP_TO_DATE -> { saveMeta(profile, outcome.syncMeta); message.value = msg("已是最新", "Already up to date") }
+          FfiPullOutcomeKind.UP_TO_DATE -> { saveMeta(outcome.syncMeta); message.value = msg("已是最新", "Already up to date") }
         }
       } catch (e: Exception) { error.value = e.explain() } finally { busy.value = false }
     }
@@ -262,7 +266,7 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
     viewModelScope.launch {
       try {
         val profile = vault.profile
-        val (rawWeb, _) = endpoint(profile)
+        val rawWeb = endpoint(profile)
         val web = JSONObject(rawWeb.toString()).put("url", vault.gateway.dav.validate(rawWeb))
         val allow = web.optBoolean("allowInsecureHttp", false)
         val bytes = vault.gateway.files.readBytes(vault.path) ?: error(msg("没有本地副本", "No local copy"))
@@ -270,7 +274,7 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
         val outcome = withContext(Dispatchers.IO) {
           client(web).push(web.getString("url"), bytes, meta(profile), allow, force, vault.gateway.dav.headers(web, pass))
         }
-        saveMeta(profile, outcome.syncMeta)
+        saveMeta(outcome.syncMeta)
         if (outcome.conflict) {
           val remote = outcome.remoteBytes ?: error(msg("远端冲突副本缺失", "Remote conflict copy missing"))
           conflict.value = ConflictRemote(remote, outcome.remoteHash ?: "", outcome.remoteEtag)
@@ -324,7 +328,7 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
       try {
         val profile = vault.profile
         val remote = conflict.value ?: error(msg("没有待处理的冲突", "No pending conflict"))
-        val (rawWeb, _) = endpoint(profile)
+        val rawWeb = endpoint(profile)
         val web = JSONObject(rawWeb.toString()).put("url", vault.gateway.dav.validate(rawWeb))
         val allow = web.optBoolean("allowInsecureHttp", false)
         val local = vault.gateway.files.readBytes(vault.path) ?: error(msg("没有本地副本", "No local copy"))
@@ -348,7 +352,7 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
         vault.gateway.files.writeAtomic(vault.path, outcome.activeBytes)
         vault.read { it.reloadPrivate(vault.gateway.files.root.path, vault.path) }
         outcome.recoveryCopy?.let { vault.gateway.files.writeAtomic("backups/conflict-${vault.id}.bak.kdbx", it) }
-        saveMeta(profile, outcome.syncMeta)
+        saveMeta(outcome.syncMeta)
         conflict.value = null
         message.value = msg("冲突已处理", "Conflict resolved")
       } catch (e: Exception) { error.value = e.explain() } finally { busy.value = false }
@@ -362,9 +366,16 @@ internal class SyncModel(private val vault: OpenVault) : ViewModel() {
 @Composable
 private fun syncStateLabel(state: String): String = when (state) {
   "clean" -> tr("已同步", "Clean")
-  "dirty", "offline-dirty" -> tr("待上传", "Pending upload")
+  "dirty", "offline-dirty" -> tr("待上传", "Pending")
   "conflict" -> tr("冲突", "Conflict")
   else -> tr("未知", "Unknown")
+}
+
+private fun syncStateTone(state: String): ZvTone = when (state) {
+  "clean" -> ZvTone.Success
+  "dirty", "offline-dirty" -> ZvTone.Warning
+  "conflict" -> ZvTone.Danger
+  else -> ZvTone.Neutral
 }
 
 private fun versionLabel(version: FfiKdbxVersion): String = when (version) {
@@ -394,6 +405,12 @@ private fun localizedKdfSummary(raw: String): String {
   return text
 }
 
+private fun formatBytes(bytes: Long): String = when {
+  bytes < 1024 -> "$bytes B"
+  bytes < 1024 * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+  else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
 @Composable
 internal fun SettingsScreen(root: ProfilesViewModel, vault: OpenVault, onPush: (VaultRoute) -> Unit, onToast: (String) -> Unit) {
   val model = scoped(vault.id) { SettingsModel(root, vault) }
@@ -403,12 +420,13 @@ internal fun SettingsScreen(root: ProfilesViewModel, vault: OpenVault, onPush: (
   val context = LocalContext.current
   val activity = context as? FragmentActivity
   val versionName = remember(context) {
-    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.9.0"
+    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.9.1"
   }
   val busy by model.busy.collectAsStateWithLifecycle()
   val backups by model.backups.collectAsStateWithLifecycle()
   val profile by model.profile.collectAsStateWithLifecycle()
   var bioPassword by remember { mutableStateOf("") }
+  var confirmResetBrowsers by remember { mutableStateOf(false) }
   val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> uri?.let(model::export) }
   val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.import(it, FfiImportHint.AUTO) } }
   LaunchedEffect(message) {
@@ -418,117 +436,185 @@ internal fun SettingsScreen(root: ProfilesViewModel, vault: OpenVault, onPush: (
     }
   }
   LaunchedEffect(Unit) { model.refreshBackups() }
+
+  // 5 组内聚设置结构（替换原先 9 张碎卡）
   Page(tr("设置", "Settings"), actions = {
     ZvIconButton(ZvIcons.Lock, tr("锁定密码库", "Lock vault"), { root.lock() })
-  }, bottomInset = 108.dp) {
+  }) {
     val c = zvColors()
-    if (error != null) ZvBanner(error!!, true)
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
+
+    // 1. 外观与语言
     ZvSectionTitle(tr("外观与语言", "Appearance & language"))
-    ZvCard(spacing = 16.dp) {
+    ZvCard(spacing = ZvSpace.s3) {
       Text(tr("界面语言", "Language"), color = c.textSecondary, style = ZvType.label)
-      ChipsWrap {
-        ZvChip("中文", settings.optString("language", "zh-CN") == "zh-CN", horizontalPadding = 12.dp) { model.update { it.put("language", "zh-CN") } }
-        ZvChip("English", settings.optString("language") == "en", horizontalPadding = 12.dp) { model.update { it.put("language", "en") } }
-      }
+      ZvSegmented(
+        listOf("zh-CN" to "中文", "en" to "English"),
+        settings.optString("language", "zh-CN"),
+      ) { id -> model.update { it.put("language", id) } }
       Text(tr("外观主题", "Theme"), color = c.textSecondary, style = ZvType.label)
-      ChipsWrap {
-        listOf("system" to tr("跟随系统", "System"), "light" to tr("浅色", "Light"), "dark" to tr("深色", "Dark")).forEach { (id, label) ->
-          ZvChip(label, settings.optString("themeMode", "system") == id, horizontalPadding = 12.dp) { model.update { it.put("themeMode", id) } }
-        }
-      }
+      ZvSegmented(
+        listOf(
+          "system" to tr("跟随", "System"),
+          "light" to tr("浅色", "Light"),
+          "dark" to tr("深色", "Dark"),
+          "oled" to tr("纯黑", "OLED"),
+        ),
+        settings.optString("themeMode", "system"),
+      ) { id -> model.update { it.put("themeMode", id) } }
     }
-    ZvSectionTitle(tr("隐私与自动锁定", "Privacy & auto-lock"))
-    ZvCard(spacing = 0.dp) {
+
+    // 2. 安全与自动锁定（合并隐私开关、超时、生物识别）
+    val bioEnabled = profile.optBoolean("biometricEnabled", false)
+    ZvSectionTitle(tr("安全与锁定", "Security & auto-lock"))
+    ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
       ZvSwitch(tr("禁止截屏", "Block screenshots"), settings.optBoolean("secureScreenEnabled", true)) { v -> model.update { it.put("secureScreenEnabled", v) } }
       ZvDivider()
       ZvSwitch(tr("熄屏立即锁定", "Lock on screen off"), settings.optBoolean("lockOnScreenOff", true)) { v -> model.update { it.put("lockOnScreenOff", v) } }
       ZvDivider()
       ZvSwitch(tr("只读模式", "Read-only mode"), settings.optBoolean("readOnlyMode", false)) { v -> model.update { it.put("readOnlyMode", v) } }
       ZvDivider()
+      Column(Modifier.fillMaxWidth().padding(vertical = ZvSpace.s3), verticalArrangement = Arrangement.spacedBy(ZvSpace.s2)) {
+        Text(tr("切后台自动锁定", "Lock after background"), color = c.text, style = ZvType.bodyStrong)
+        ChipsWrap {
+          listOf(0L to tr("立即", "Now"), 60_000L to "1m", 300_000L to "5m", 900_000L to "15m", -1L to tr("从不", "Never")).forEach { (ms, label) ->
+            ZvChip(label, settings.optLong("autoLockTimeoutMs", 300000L) == ms, horizontalPadding = ZvSpace.s3) {
+              model.update { it.put("autoLockTimeoutMs", ms) }
+            }
+          }
+        }
+      }
+      ZvDivider()
+      Column(Modifier.fillMaxWidth().padding(vertical = ZvSpace.s3), verticalArrangement = Arrangement.spacedBy(ZvSpace.s3)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ZvSpace.s2)) {
+          Text(tr("生物识别快捷解锁", "Biometric unlock"), color = c.text, style = ZvType.bodyStrong, modifier = Modifier.weight(1f))
+          ZvBadge(
+            if (bioEnabled) tr("已开启", "Enabled") else tr("未开启", "Off"),
+            tone = if (bioEnabled) ZvTone.Success else ZvTone.Neutral,
+            icon = if (bioEnabled) ZvIcons.VerifiedUser else null,
+          )
+        }
+        if (!bioEnabled) {
+          ZvField(tr("验证当前主密码以开启", "Current master password"), bioPassword, { bioPassword = it }, secret = true)
+          ZvButton(tr("开启生物识别", "Enable biometrics"), {
+            if (activity == null) model.error.value = "当前界面不支持生物识别"
+            else model.enableBiometric(activity, bioPassword)
+          }, enabled = !busy && activity != null, tonal = true, icon = ZvIcons.Fingerprint)
+        } else {
+          ZvButton(tr("关闭并清除密钥", "Disable & clear key"), { model.disableBiometric() }, secondary = true, danger = true, icon = ZvIcons.Security)
+        }
+      }
+    }
+
+    // 3. 自动填充与受信任浏览器
+    val pendingBrowsers = settings.optJSONObject("pendingTrustedBrowserConfirmations")?.length() ?: 0
+    val trustedBrowsers = settings.optJSONObject("trustedBrowserFingerprints")?.length() ?: 0
+    ZvSectionTitle(tr("自动填充与浏览器", "Autofill & browsers"))
+    ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
       ZvSwitch(tr("允许自动填充", "Allow Autofill"), settings.optBoolean("autofillSyncEnabled", true)) { v -> model.update { it.put("autofillSyncEnabled", v) } }
       ZvDivider()
       ZvSwitch(tr("填充后复制 2FA 码", "Copy 2FA after fill"), settings.optBoolean("autofillCopyTotpEnabled", true)) { v -> model.update { it.put("autofillCopyTotpEnabled", v) } }
-    }
-    ZvSectionTitle(tr("切后台自动锁定", "Auto-lock after background"))
-    ZvCard(spacing = 12.dp) {
-      Text(tr("离开应用后自动锁定时间", "Lock after leaving the app"), color = c.textSecondary, style = ZvType.label)
-      ChipsWrap {
-        listOf(0L to tr("立即", "Immediately"), 60_000L to "1 min", 300_000L to "5 min", 900_000L to "15 min", -1L to tr("从不", "Never")).forEach { (ms, label) ->
-          ZvChip(label, settings.optLong("autoLockTimeoutMs", 300000L) == ms, horizontalPadding = 10.dp) { model.update { it.put("autoLockTimeoutMs", ms) } }
+      ZvDivider()
+      ZvKvRow(
+        label = tr("已信任浏览器指纹", "Trusted browsers"),
+        value = "$trustedBrowsers",
+        mono = false,
+      )
+      if (pendingBrowsers > 0) {
+        ZvDivider()
+        ZvKvRow(
+          label = tr("待重新确认", "Pending review"),
+          value = "$pendingBrowsers",
+          valueColor = c.warning,
+        )
+      }
+      if (trustedBrowsers > 0 || pendingBrowsers > 0) {
+        Box(Modifier.padding(bottom = ZvSpace.s3, top = ZvSpace.s1)) {
+          ZvButton(tr("清除浏览器信任记录", "Clear browser trust"), { confirmResetBrowsers = true }, secondary = true, icon = ZvIcons.Security)
         }
       }
     }
-    ZvSectionTitle(tr("生物识别与快捷解锁", "Biometrics & quick unlock"))
-    ZvCard(spacing = 12.dp) {
-      ZvSwitch(tr("生物识别快捷解锁", "Biometric quick unlock"), profile.optBoolean("biometricEnabled", false), enabled = false) {}
-      if (!profile.optBoolean("biometricEnabled", false)) {
-        ZvField(tr("当前主密码（开启生物识别需验证）", "Current master password (required to enable)"), bioPassword, { bioPassword = it }, true)
-        ZvButton(tr("开启生物识别快捷解锁", "Enable biometric unlock"), {
-          if (activity == null) model.error.value = "当前界面不支持生物识别"
-          else model.enableBiometric(activity, bioPassword)
-        }, enabled = !busy && activity != null, icon = ZvIcons.Fingerprint)
-      } else {
-        ZvButton(tr("关闭并清除生物识别密钥", "Disable and clear biometric key"), { model.disableBiometric() }, secondary = true, danger = true, icon = ZvIcons.Security)
-      }
-    }
-    ZvSectionTitle(tr("受信任浏览器", "Trusted browsers"))
-    val pendingBrowsers = settings.optJSONObject("pendingTrustedBrowserConfirmations")?.length() ?: 0
-    val trustedBrowsers = settings.optJSONObject("trustedBrowserFingerprints")?.length() ?: 0
-    ZvCard(spacing = 12.dp) {
-      ZvRow(
-        tr("已确认指纹包名：$trustedBrowsers · 待重新确认：$pendingBrowsers", "Confirmed packages: $trustedBrowsers · Pending: $pendingBrowsers"),
-        null, showChevron = false, icon = ZvIcons.Security,
-      )
-      ZvButton(tr("清除受信任浏览器指纹与待确认项", "Clear trusted browser fingerprints"), { model.resetTrustedBrowsers() }, secondary = true, icon = ZvIcons.Security)
-    }
-    ZvSectionTitle(tr("本地备份", "Local backups"))
-    ZvCard(spacing = 12.dp) {
-      Text(
-        if (backups.isEmpty()) tr("暂无本地备份文件。", "No local backups yet.") else backups.joinToString("\n"),
-        color = c.textSecondary, style = ZvType.meta,
-      )
-      ZvButton(tr("刷新备份列表", "Refresh backups"), { model.refreshBackups() }, secondary = true, icon = ZvIcons.Refresh)
-    }
+
+    // 4. 密码库、同步与备份
+    val syncState = profile.optJSONObject("syncMeta")?.optString("state") ?: "unknown"
     ZvSectionTitle(tr("当前密码库", "Current vault"))
-    ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp)) {
-      ZvRow(tr("编辑来源", "Edit source"), profile.getString("name"), icon = ZvIcons.Edit) {
+    ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
+      ZvRow(tr("编辑来源", "Edit source"), trailing = profile.getString("name"), icon = ZvIcons.Edit) {
         root.source(Source(if (profile.has("webdav")) "webdav" else "local", editId = profile.getString("id")))
       }
-      ZvDivider()
-      ZvRow(tr("修改主密码与密钥文件", "Change password & key file"), null, icon = ZvIcons.Key) { onPush(VaultRoute.ChangePassword) }
-      ZvDivider()
-      ZvRow(tr("加密设置", "Encryption settings"), null, icon = ZvIcons.Security) { onPush(VaultRoute.Crypto) }
-      ZvDivider()
-      ZvRow(tr("解锁诊断", "Unlock diagnostics"), null, icon = ZvIcons.Timer) { onPush(VaultRoute.Diagnostics) }
-      ZvDivider()
-      ZvRow(tr("分组管理", "Groups"), null, icon = ZvIcons.Folder) { onPush(VaultRoute.Groups) }
-      ZvDivider()
-      ZvRow(tr("同步与冲突", "Sync & conflicts"), syncStateLabel(profile.optJSONObject("syncMeta")?.optString("state") ?: "unknown"), icon = ZvIcons.Sync) { onPush(VaultRoute.Conflict) }
-      ZvDivider()
-      ZvRow(tr("导出加密备份", "Export encrypted backup"), null, icon = ZvIcons.Download) { export.launch("${profile.optString("name")}.kdbx") }
-      ZvDivider()
-      ZvRow(tr("导入 JSON / CSV / XML", "Import JSON / CSV / XML"), tr("导入前预览并写入当前库", "Preview and import into this vault"), icon = ZvIcons.Upload) { import.launch(arrayOf("*/*")) }
-      ZvDivider()
-      ZvRow(tr("添加或切换密码库", "Add or switch vault"), null, icon = ZvIcons.Vault) { root.lock() }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("修改主密码与密钥文件", "Change credentials"), icon = ZvIcons.Key) { onPush(VaultRoute.ChangePassword) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("加密参数", "Encryption settings"), icon = ZvIcons.Security) { onPush(VaultRoute.Crypto) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("解锁诊断", "Unlock diagnostics"), icon = ZvIcons.Timer) { onPush(VaultRoute.Diagnostics) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("分组管理", "Groups"), icon = ZvIcons.Folder) { onPush(VaultRoute.Groups) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(
+        tr("同步与冲突", "Sync & conflicts"),
+        icon = ZvIcons.Sync,
+        trailingBadge = { ZvBadge(syncStateLabel(syncState), tone = syncStateTone(syncState)) },
+      ) { onPush(VaultRoute.Conflict) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("导出加密备份", "Export backup"), icon = ZvIcons.Download) { export.launch("${profile.optString("name")}.kdbx") }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("导入 JSON / CSV / XML", "Import data"), tr("兼容 Bitwarden / Chrome / KeePass", "Bitwarden / Chrome / KeePass"), icon = ZvIcons.Upload) { import.launch(arrayOf("*/*")) }
+      ZvDivider(startIndent = 48.dp)
+      ZvRow(tr("锁定并切换密码库", "Lock & switch vault"), icon = ZvIcons.Vault) { root.lock() }
     }
+
+    // 写前备份列表（结构化体积与日期）
+    val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    ZvSectionTitle(tr("本地写前备份", "Pre-write backups"), "${backups.size}")
+    ZvCard(spacing = ZvSpace.s2) {
+      if (backups.isEmpty()) {
+        Text(tr("暂无本地写前备份。", "No local backups yet."), color = c.textMuted, style = ZvType.meta)
+      } else {
+        backups.forEachIndexed { index, b ->
+          ZvKvRow(
+            label = b.name,
+            value = "${formatBytes(b.sizeBytes)} · ${formatter.format(Date(b.modifiedAt))}",
+            stacked = true,
+            mono = true,
+          )
+          if (index < backups.lastIndex) ZvDivider()
+        }
+      }
+      ZvButton(tr("刷新备份列表", "Refresh backups"), { model.refreshBackups() }, secondary = true, icon = ZvIcons.Refresh)
+    }
+
+    // 5. 关于
     ZvSectionTitle(tr("关于", "About"))
-    ZvCard(spacing = 8.dp) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BrandMark(42)
+    ZvCard(spacing = ZvSpace.s2) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ZvSpace.s3)) {
+        BrandMark(38)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text("ZeroVault", color = c.text, style = ZvType.bodyStrong)
-          Text(tr("版本 $versionName", "Version $versionName"), color = c.textMuted, style = ZvType.caption)
+          Text(tr("版本 $versionName", "Version $versionName"), color = c.textMuted, style = ZvType.numericCaption)
         }
       }
       Text(
-        tr("文档库始终在本机加密，云端只保存 KDBX 密文。", "Vaults stay encrypted locally; the cloud only stores KDBX ciphertext."),
-        color = c.textMuted, style = ZvType.meta,
+        tr("密码库始终在本机加密，云端仅保存 KDBX 密文；每个外部文件保留一份写前备份。", "Vaults stay encrypted on device; cloud stores only KDBX ciphertext."),
+        color = c.textMuted, style = ZvType.caption,
       )
-      Text(tr("写前备份按每个外部文件保留一份。", "One pre-write backup is kept per external file."), color = c.textMuted, style = ZvType.meta)
     }
   }
-}
 
+  if (confirmResetBrowsers) {
+    Confirm(
+      title = tr("清除受信任浏览器记录？", "Clear trusted browsers?"),
+      message = tr("下次在浏览器自动填充时需要重新核验签名指纹。", "Browsers will require fingerprint confirmation again."),
+      confirmLabel = tr("确认清除", "Clear"),
+      danger = true,
+      cancel = { confirmResetBrowsers = false },
+      accept = {
+        confirmResetBrowsers = false
+        model.resetTrustedBrowsers()
+      },
+    )
+  }
+}
 
 @Composable
 internal fun GroupScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () -> Unit) {
@@ -536,18 +622,27 @@ internal fun GroupScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () -
   val groups by model.groups.collectAsStateWithLifecycle()
   val error by model.error.collectAsStateWithLifecycle()
   var name by remember { mutableStateOf("") }
+  var pendingDelete by remember { mutableStateOf<FfiGroup?>(null) }
   Page(tr("分组管理", "Groups"), onBack) {
-    if (error != null) ZvBanner(error!!, true)
+    val c = zvColors()
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
     if (groups.isEmpty()) ZvEmpty(tr("还没有分组", "No groups yet"), tr("创建分组来整理密码条目。", "Create a group to organize entries."), icon = ZvIcons.Folder)
-    else ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp)) {
+    else ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
       groups.forEachIndexed { index, group ->
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ZvSpace.s1)) {
           Box(Modifier.weight(1f)) {
             ZvRow(group.name, group.path.takeIf { it != group.name }, showChevron = false, icon = ZvIcons.Folder)
           }
-          ZvIconButton(ZvIcons.Delete, tr("删除分组", "Delete group"), { model.delete(group.id) })
+          ZvIconButton(
+            ZvIcons.Delete,
+            tr("删除分组", "Delete group"),
+            onClick = { pendingDelete = group },
+            enabled = !vault.readOnly,
+            outlined = false,
+            tint = c.danger,
+          )
         }
-        if (index < groups.lastIndex) ZvDivider()
+        if (index < groups.lastIndex) ZvDivider(startIndent = 48.dp)
       }
     }
     ZvSectionTitle(tr("新建分组", "New group"))
@@ -555,6 +650,19 @@ internal fun GroupScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () -
       ZvField(tr("新分组名称", "New group name"), name, { name = it })
       ZvButton(tr("新建分组", "Create group"), { model.add(name); name = "" }, enabled = name.isNotBlank() && !vault.readOnly, icon = ZvIcons.Add)
     }
+  }
+  pendingDelete?.let { group ->
+    Confirm(
+      title = tr("删除分组「${group.name}」？", "Delete group \"${group.name}\"?"),
+      message = tr("分组及其关联项将按回收规则移出活动列表。", "The group will be moved to trash."),
+      confirmLabel = tr("删除分组", "Delete"),
+      danger = true,
+      cancel = { pendingDelete = null },
+      accept = {
+        pendingDelete = null
+        model.delete(group.id)
+      },
+    )
   }
 }
 
@@ -577,26 +685,35 @@ internal fun ConflictScreen(root: ProfilesViewModel, vault: OpenVault, onBack: (
   val profiles by vault.profiles.all.collectAsStateWithLifecycle()
   val profile = profiles.firstOrNull { it.getString("id") == vault.id }
   var password by remember { mutableStateOf("") }
+  var confirmForceOverwrite by remember { mutableStateOf(false) }
+
   Page(tr("同步与冲突", "Sync & conflicts"), onBack) {
     val c = zvColors()
-    if (error != null) ZvBanner(error!!, true)
-    message?.let { ZvBanner(it) }
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
+    message?.let { ZvBanner(it, tone = ZvTone.Info) }
     val syncState = profile?.optJSONObject("syncMeta")?.optString("state") ?: "unknown"
-    ZvBadge(tr("同步状态：${syncStateLabel(syncState)}", "Sync state: ${syncStateLabel(syncState)}"), icon = ZvIcons.Sync)
     ZvCard {
-      ZvButton(tr("从远端拉取", "Pull from server"), { model.pull() }, enabled = !busy, icon = ZvIcons.Download)
-      ZvButton(tr("上传本地副本", "Upload local copy"), { model.push() }, enabled = !busy, secondary = true, icon = ZvIcons.Upload)
+      ZvKvRow(label = tr("当前状态", "Sync state"), value = syncStateLabel(syncState), valueColor = when (syncStateTone(syncState)) {
+        ZvTone.Success -> c.success
+        ZvTone.Warning -> c.warning
+        ZvTone.Danger -> c.danger
+        else -> c.textSecondary
+      })
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ZvSpace.s2)) {
+        ZvButton(tr("拉取远端", "Pull"), { model.pull() }, Modifier.weight(1f), enabled = !busy, icon = ZvIcons.Download)
+        ZvButton(tr("上传本地", "Push"), { model.push() }, Modifier.weight(1f), enabled = !busy, secondary = true, icon = ZvIcons.Upload)
+      }
     }
     if (conflict != null) {
       ZvSectionTitle(tr("冲突处理", "Resolve conflict"))
-      ZvCard {
-        Text(tr("发现远端副本与本地不同。", "The remote copy differs from the local copy."), style = ZvType.bodyStrong, color = c.text)
-        Text(tr("智能合并会把较旧内容放进历史快照。", "Smart merge preserves older content in history."), color = c.textMuted, style = ZvType.meta)
-        ZvField(tr("解锁当前库的主密码（合并需要）", "Current master password (for merge)"), password, { password = it }, true)
-        ZvButton(tr("对比本地与远端条目差异", "Compare local and remote entries"), { model.compare(password) }, enabled = !busy, secondary = true, icon = ZvIcons.Sync)
+      ZvCard(borderColor = c.danger) {
+        Text(tr("检测到远端与本地副本内容不一致。", "The remote copy differs from local."), style = ZvType.bodyStrong, color = c.text)
+        Text(tr("推荐智能合并：双方较旧版本都会自动保留在历史记录。", "Smart merge preserves older versions in entry history."), color = c.textMuted, style = ZvType.meta)
+        ZvField(tr("当前主密码（合并需要）", "Current master password"), password, { password = it }, secret = true, leadingIcon = ZvIcons.Key)
+        ZvButton(tr("对比条目差异", "Compare entries"), { model.compare(password) }, enabled = !busy, secondary = true, icon = ZvIcons.Sync)
         model.diff.collectAsStateWithLifecycle().value?.let { d ->
           Column(
-            Modifier.fillMaxWidth().clip(ZvShape.control).background(c.surfaceNested).padding(12.dp),
+            Modifier.fillMaxWidth().clip(ZvShape.control).background(c.surfaceNested).padding(ZvSpace.s3),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(tr("三向差异摘要", "Three-way diff summary"), style = ZvType.label, color = c.text)
@@ -607,18 +724,31 @@ internal fun ConflictScreen(root: ProfilesViewModel, vault: OpenVault, onBack: (
               tr("远端新增", "Remote added") to d.remoteAdded,
               tr("远端修改", "Remote modified") to d.remoteModified,
               tr("远端删除", "Remote deleted") to d.remoteDeleted,
-              tr("双方并发修改", "Concurrently modified") to d.concurrentModified,
+              tr("并发修改", "Concurrent") to d.concurrentModified,
             ).filter { it.second.isNotEmpty() }.forEach { (label, items) ->
-              Text("$label (${items.size})", color = c.textSecondary, style = ZvType.meta)
-              Text(items.joinToString("、"), color = c.text, style = ZvType.caption)
+              Text("$label (${items.size})", color = c.textSecondary, style = ZvType.numericCaption)
+              Text(items.joinToString("、"), color = c.text, style = ZvType.meta)
             }
           }
         }
         ZvButton(tr("智能合并双方变更（推荐）", "Merge both sides (recommended)"), { model.resolve(useRemote = false, merge = true, currentPassword = password) }, enabled = !busy, icon = ZvIcons.Sync)
-        ZvButton(tr("先备份本地再采用远端", "Save local copy, then use remote"), { model.resolve(useRemote = true, merge = false) }, enabled = !busy, secondary = true)
-        ZvButton(tr("保留本地强制覆盖远端", "Keep local and overwrite remote"), { model.resolve(useRemote = false, merge = false, forceLocal = true) }, enabled = !busy, danger = true, secondary = true)
+        ZvButton(tr("先备份本地再采用远端", "Backup local & use remote"), { model.resolve(useRemote = true, merge = false) }, enabled = !busy, secondary = true)
+        ZvButton(tr("保留本地覆盖远端", "Overwrite remote with local"), { confirmForceOverwrite = true }, enabled = !busy, danger = true, secondary = true)
       }
     }
+  }
+  if (confirmForceOverwrite) {
+    Confirm(
+      title = tr("确定覆盖远端副本？", "Overwrite remote copy?"),
+      message = tr("远端尚未合并的改动将会丢失。", "Unmerged changes on the server will be lost."),
+      confirmLabel = tr("强制覆盖", "Overwrite"),
+      danger = true,
+      cancel = { confirmForceOverwrite = false },
+      accept = {
+        confirmForceOverwrite = false
+        model.resolve(useRemote = false, merge = false, forceLocal = true)
+      },
+    )
   }
 }
 
@@ -635,14 +765,14 @@ internal fun ChangePasswordScreen(root: ProfilesViewModel, vault: OpenVault, onB
   LaunchedEffect(next) { if (generated != null && generated != next) generated = null }
   Page(tr("修改主密码", "Change master password"), onBack) {
     val c = zvColors()
-    if (error != null) ZvBanner(error!!, true)
-    message?.let { ZvBanner(it) }
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
+    message?.let { ZvBanner(it, tone = ZvTone.Success) }
     ZvCard {
-      ZvField(tr("当前主密码", "Current master password"), current, { current = it }, secret = true)
-      ZvField(tr("新主密码（留空则保持）", "New master password (blank keeps)"), next, { next = it }, secret = true)
-      ZvField(tr("确认新主密码", "Confirm new password"), repeat, { repeat = it }, secret = true)
-      ZvButton(tr("生成新主密码", "Generate new password"), {
-        val value = uniffi.vault_ffi.generatePassphrase(FfiPassphraseOptions(6u, "-", true, true))
+      ZvField(tr("当前主密码", "Current master password"), current, { current = it }, secret = true, leadingIcon = ZvIcons.Key)
+      ZvField(tr("新主密码（留空则保持）", "New master password (blank keeps)"), next, { next = it }, secret = true, leadingIcon = ZvIcons.Key)
+      ZvField(tr("确认新主密码", "Confirm new password"), repeat, { repeat = it }, secret = true, leadingIcon = ZvIcons.Key)
+      ZvButton(tr("生成六词新主密码", "Generate passphrase"), {
+        val value = generatePassphrase(FfiPassphraseOptions(6u, "-", true, true))
         next = value
         repeat = value
         generated = value
@@ -650,17 +780,18 @@ internal fun ChangePasswordScreen(root: ProfilesViewModel, vault: OpenVault, onB
     }
     generated?.let { value ->
       ZvCard {
-        Text(tr("已生成新主密码，请先保存再应用。", "New password generated. Save it before applying."),
-          color = c.textSecondary, style = ZvType.meta)
-        PasswordGlyphs(value, false)
-        ZvButton(tr("复制新主密码", "Copy new password"), { vault.copy(value, "新主密码") }, secondary = true, icon = ZvIcons.Copy)
+        Text(tr("已生成新主密码，请妥善记录后再应用。", "Save this passphrase before applying."), color = c.textSecondary, style = ZvType.meta)
+        Box(Modifier.fillMaxWidth().clip(ZvShape.control).background(c.surfaceNested).padding(ZvSpace.s3)) {
+          PasswordGlyphs(value, masked = false, style = ZvType.mono)
+        }
+        ZvButton(tr("复制新主密码", "Copy passphrase"), { vault.copy(value, "新主密码") }, tonal = true, icon = ZvIcons.Copy)
       }
     }
     ZvButton(tr("重新加密并保存", "Re-encrypt and save"), {
       if (next != repeat) model.error.value = mismatchMessage
       else model.changeCredentials(current, next.ifEmpty { current })
     }, enabled = current.isNotEmpty(), icon = ZvIcons.Security)
-    Text(tr("密钥文件与主密码都丢失时无法恢复密码库。", "A lost password and key file cannot be recovered."), color = c.warning, style = ZvType.meta)
+    ZvBanner(tr("密钥文件与主密码同时丢失时无法恢复密码库。", "A lost password and key file cannot be recovered."), tone = ZvTone.Warning)
   }
 }
 
@@ -671,37 +802,55 @@ internal fun CryptoScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () 
   val error by model.error.collectAsStateWithLifecycle()
   val busy by model.busy.collectAsStateWithLifecycle()
   LaunchedEffect(Unit) { model.loadCrypto() }
-  Page(tr("加密设置", "Encryption settings"), onBack) {
-    if (error != null) ZvBanner(error!!, true)
+  Page(tr("加密参数", "Encryption settings"), onBack) {
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
     crypto?.let { c ->
       val rows = listOf(
-        tr("KDBX 版本", "KDBX version") to versionLabel(c.version),
+        tr("格式版本", "KDBX version") to versionLabel(c.version),
         tr("外层加密", "Cipher") to cipherLabel(c.cipher),
         tr("密钥派生", "KDF") to kdfLabel(c.kdf),
-        tr("KDF 参数", "KDF parameters") to listOfNotNull(
+        tr("派生参数", "Parameters") to listOfNotNull(
           c.kdfIterations?.let { tr("${it} 次", "$it rounds") },
           c.kdfMemoryKib?.let { "$it KiB" },
           c.kdfParallelism?.let { tr("${it} 线程", "$it threads") },
           c.aesRounds?.let { tr("${it} 轮 AES", "$it AES rounds") },
-        ).joinToString(" / "),
+        ).joinToString(" · "),
       )
-      ZvCard(spacing = 0.dp) {
+      ZvSectionTitle(tr("当前配置", "Active profile"))
+      ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
         rows.forEachIndexed { index, (label, value) ->
-          ZvRow(label, null, value, showChevron = false)
+          ZvKvRow(label, value, mono = index == 3)
           if (index < rows.lastIndex) ZvDivider()
         }
       }
-      if (c.version != FfiKdbxVersion.KDBX41) ZvButton(tr("升级到 KDBX 4.1（ChaCha20 + Argon2id）", "Upgrade to KDBX 4.1"), {
-        model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.CHA_CHA20, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null))
-      }, enabled = !busy)
-      ZvButton(tr("切换为 AES-256-CBC + Argon2id 平衡档", "Use AES-256-CBC + Argon2id balanced"), {
-        model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.AES256_CBC, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null))
-      }, secondary = true, enabled = !busy)
-      ZvButton(tr("切换为 ChaCha20 + Argon2id 平衡档", "Use ChaCha20 + Argon2id balanced"), {
-        model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.CHA_CHA20, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null))
-      }, secondary = true, enabled = !busy)
-      Text(tr("调整加密会重新加密整库，耗时取决于 KDF 参数。", "Changing settings re-encrypts the whole vault."), color = zvColors().textMuted, style = ZvType.meta)
-    } ?: Text(tr("读取中…", "Loading…"), color = zvColors().textMuted)
+      ZvSectionTitle(tr("推荐预设档位", "Recommended presets"))
+      val isChaCha41 = c.version == FfiKdbxVersion.KDBX41 && c.cipher == FfiCipher.CHA_CHA20 && c.kdf == FfiKdfType.ARGON2_ID
+      val isAes41 = c.version == FfiKdbxVersion.KDBX41 && c.cipher == FfiCipher.AES256_CBC && c.kdf == FfiKdfType.ARGON2_ID
+      ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
+        ZvRow(
+          "ChaCha20 + Argon2id",
+          tr("KDBX 4.1 · 平衡档（移动端推荐）", "KDBX 4.1 · Balanced (recommended)"),
+          trailingBadge = if (isChaCha41) ({ ZvBadge(tr("当前", "Active"), tone = ZvTone.Success) }) else null,
+          showChevron = !isChaCha41,
+          icon = ZvIcons.Security,
+          onClick = if (!busy && !isChaCha41) {
+            { model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.CHA_CHA20, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null)) }
+          } else null,
+        )
+        ZvDivider(startIndent = 48.dp)
+        ZvRow(
+          "AES-256-CBC + Argon2id",
+          tr("KDBX 4.1 · 平衡档（通用兼容）", "KDBX 4.1 · Balanced (wide compatibility)"),
+          trailingBadge = if (isAes41) ({ ZvBadge(tr("当前", "Active"), tone = ZvTone.Success) }) else null,
+          showChevron = !isAes41,
+          icon = ZvIcons.Shield,
+          onClick = if (!busy && !isAes41) {
+            { model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.AES256_CBC, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null)) }
+          } else null,
+        )
+      }
+      Text(tr("调整加密参数会重新加密整个密码库，耗时取决于参数强度。", "Changing settings re-encrypts the entire vault."), color = zvColors().textMuted, style = ZvType.caption)
+    } ?: Text(tr("读取中…", "Loading…"), color = zvColors().textMuted, style = ZvType.meta)
   }
 }
 
@@ -712,22 +861,44 @@ internal fun DiagnosticsScreen(root: ProfilesViewModel, vault: OpenVault, onBack
   val info by model.info.collectAsStateWithLifecycle()
   LaunchedEffect(Unit) { model.loadCrypto() }
   Page(tr("解锁诊断", "Unlock diagnostics"), onBack) {
+    val c = zvColors()
     val t = timing
-    if (t == null) Text(tr("没有可显示的诊断数据", "No diagnostics available"), color = zvColors().textMuted)
-    else {
+    if (t == null) {
+      ZvEmpty(tr("没有可显示的诊断数据", "No diagnostics available"), icon = ZvIcons.Timer)
+    } else {
+      val total = t.totalMs.toFloat().coerceAtLeast(1f)
+      val kdfFrac = (t.kdfMs.toFloat() / total).coerceAtLeast(0.02f)
+      val payFrac = (t.payloadMs.toFloat() / total).coerceAtLeast(0.02f)
+      val xmlFrac = (t.xmlMs.toFloat() / total).coerceAtLeast(0.02f)
+      ZvSectionTitle(tr("耗时分布", "Timing breakdown"))
+      ZvCard(spacing = ZvSpace.s3) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+          Text("${t.totalMs} ms", color = c.text, style = ZvType.monoHero, modifier = Modifier.weight(1f))
+          ZvBadge(
+            if (t.kdfCacheHit) tr("缓存命中", "Cache hit") else tr("完整派生", "Full KDF"),
+            tone = if (t.kdfCacheHit) ZvTone.Success else ZvTone.Neutral,
+          )
+        }
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(ZvShape.pill).background(c.surfaceSunken), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          Box(Modifier.weight(kdfFrac).fillMaxHeight().background(c.action))
+          Box(Modifier.weight(payFrac).fillMaxHeight().background(c.info))
+          Box(Modifier.weight(xmlFrac).fillMaxHeight().background(c.success))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(ZvSpace.s3)) {
+          TimingLegend(c.action, "KDF ${t.kdfMs}ms")
+          TimingLegend(c.info, tr("解密 ${t.payloadMs}ms", "Decrypt ${t.payloadMs}ms"))
+          TimingLegend(c.success, "XML ${t.xmlMs}ms")
+        }
+      }
+      ZvSectionTitle(tr("参数与规模", "Details"))
       val rows = buildList {
-        add(tr("KDF 耗时", "KDF") to "${t.kdfMs} ms")
-        add(tr("解密耗时", "Decrypt") to "${t.payloadMs} ms")
-        add(tr("XML 解析", "XML") to "${t.xmlMs} ms")
-        add(tr("总耗时", "Total") to "${t.totalMs} ms")
-        add(tr("文件大小", "File size") to "${t.fileBytes} bytes")
-        add(tr("KDF 参数", "KDF parameters") to localizedKdfSummary(t.kdfSummary))
-        add(tr("KDF 缓存命中", "KDF cache hit") to if (t.kdfCacheHit) tr("是", "Yes") else tr("否", "No"))
+        add(tr("文件大小", "File size") to "${formatBytes(t.fileBytes.toLong())} (${t.fileBytes} B)")
+        add(tr("派生参数", "KDF parameters") to localizedKdfSummary(t.kdfSummary))
         info?.let { i -> add(tr("格式", "Format") to "${versionLabel(i.version)} / ${cipherLabel(i.cipher)} / ${kdfLabel(i.kdf)}") }
       }
-      ZvCard(spacing = 0.dp) {
+      ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = ZvSpace.s4, vertical = ZvSpace.s1)) {
         rows.forEachIndexed { index, (label, value) ->
-          ZvRow(label, null, value, showChevron = false)
+          ZvKvRow(label, value, stacked = index > 0, mono = true)
           if (index < rows.lastIndex) ZvDivider()
         }
       }
@@ -736,18 +907,9 @@ internal fun DiagnosticsScreen(root: ProfilesViewModel, vault: OpenVault, onBack
 }
 
 @Composable
-internal fun VaultRouteScreen(
-  root: ProfilesViewModel, vault: OpenVault, listModel: VaultListModel, route: VaultRoute,
-  onBack: () -> Unit, onPush: (VaultRoute) -> Unit, onToast: (String) -> Unit, onEntrySaved: (String) -> Unit,
-) {
-  when (route) {
-    is VaultRoute.Detail -> DetailScreen(vault, route.id, false, onBack, { onPush(VaultRoute.Editor(route.id)) }, { onPush(VaultRoute.Large(route.id)) }, { listModel.refresh() })
-    is VaultRoute.Editor -> EditorScreen(vault, route.id, route.prefill, onBack, onEntrySaved)
-    VaultRoute.Groups -> GroupScreen(root, vault, onBack)
-    VaultRoute.Conflict -> ConflictScreen(root, vault, onBack)
-    is VaultRoute.Large -> LargeScreen(vault, route.id, onBack)
-    VaultRoute.ChangePassword -> ChangePasswordScreen(root, vault, onBack)
-    VaultRoute.Crypto -> CryptoScreen(root, vault, onBack)
-    VaultRoute.Diagnostics -> DiagnosticsScreen(root, vault, onBack)
+private fun TimingLegend(color: androidx.compose.ui.graphics.Color, label: String) {
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+    Text(label, color = zvColors().textMuted, style = ZvType.numericCaption)
   }
 }

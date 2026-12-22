@@ -13,7 +13,9 @@ class ContrastTokenTest {
     val root = System.getProperty("zerovault.repo.root") ?: error("缺少 zerovault.repo.root")
     val json = JSONObject(File(root, "design-tokens.json").readText())
     val checks = mutableListOf<String>()
-    for (mode in listOf("light", "dark")) {
+    var minRatio = Double.MAX_VALUE
+    var minPair = ""
+    for (mode in listOf("light", "dark", "oled")) {
       val palette = json.getJSONObject("semantic").getJSONObject(mode)
       val pairs = listOf(
         "text" to "background",
@@ -30,6 +32,8 @@ class ContrastTokenTest {
         "actionText" to "action",
         "actionText" to "actionPressed",
         "actionSubtleText" to "actionSubtle",
+        "action" to "surface",
+        "action" to "background",
         "success" to "surface",
         "successSubtleText" to "successSubtle",
         "warning" to "surface",
@@ -54,6 +58,7 @@ class ContrastTokenTest {
       for ((fg, bg) in pairs) {
         val ratio = contrast(palette.getString(fg), palette.getString(bg))
         checks += "$mode $fg/$bg=$ratio"
+        if (ratio < minRatio) { minRatio = ratio; minPair = "$mode $fg/$bg" }
         assertTrue("$mode $fg/$bg = $ratio", ratio >= 4.5)
       }
       val avatars = json.getJSONObject("avatarPalette").getJSONArray(mode)
@@ -61,10 +66,12 @@ class ContrastTokenTest {
         val swatch = avatars.getJSONObject(i)
         val ratio = contrast(swatch.getString("fg"), swatch.getString("bg"))
         checks += "$mode avatar ${swatch.getString("name")}=$ratio"
-        assertTrue(ratio >= 4.5)
+        if (ratio < minRatio) { minRatio = ratio; minPair = "$mode avatar ${swatch.getString("name")}" }
+        assertTrue("$mode avatar ${swatch.getString("name")} = $ratio", ratio >= 4.5)
       }
     }
-    assertEquals(80, checks.size)
+    assertEquals(126, checks.size)
+    println("Contrast gate OK: ${checks.size} pairs, min=${"%.2f".format(minRatio)}:1 ($minPair)")
   }
 
   private fun contrast(fg: String, bg: String): Double {

@@ -1,19 +1,19 @@
 package com.zerovault.app.ui
 
-import android.content.Context
-import android.net.Uri
+import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import uniffi.vault_ffi.*
 import java.io.ByteArrayOutputStream
 
@@ -64,16 +63,19 @@ internal data class EditState(
   override fun hashCode(): Int = System.identityHashCode(this)
 }
 
-internal class EditorModel(private val vault: OpenVault, private val entryId: String?) : ViewModel() {
-  val state = MutableStateFlow(EditState())
+internal class EditorModel(private val vault: OpenVault, private val entryId: String?, prefill: String) : ViewModel() {
+  val state = MutableStateFlow(EditState(password = if (entryId == null) prefill else ""))
+  val dirty = MutableStateFlow(entryId == null && prefill.isNotEmpty())
   val error = MutableStateFlow<String?>(null)
   val busy = MutableStateFlow(false)
+
   init {
     viewModelScope.launch {
       try {
         val groups = vault.read { it.listGroups() }
-        if (entryId == null) state.update { it.copy(groups = groups) }
-        else {
+        if (entryId == null) {
+          state.update { it.copy(groups = groups) }
+        } else {
           val d = vault.read { it.entryDetail(entryId) }
           var loadWarning: String? = null
           suspend fun readFieldOrNull(key: String): String? = try {
@@ -101,10 +103,35 @@ internal class EditorModel(private val vault: OpenVault, private val entryId: St
     }
   }
 
-  fun update(edit: (EditState) -> EditState) { state.value = edit(state.value).copy().let { it } }
-  fun set(edit: (EditState) -> Unit) { val next = state.value.also(edit); state.value = next.copy() }
+  fun set(edit: (EditState) -> Unit) {
+    dirty.value = true
+    val next = state.value.also(edit)
+    state.value = next.copy()
+  }
 
-  fun chooseAttachment(bytes: ByteArray, name: String) = set { it.pendingAttachment = bytes; it.pendingAttachmentName = name }
+  fun chooseAttachment(bytes: ByteArray, name: String) = set {
+    it.pendingAttachment?.fill(0)
+    it.pendingAttachment = bytes
+    it.pendingAttachmentName = name
+  }
+
+  fun clearPendingAttachment() = set {
+    it.pendingAttachment?.fill(0)
+    it.pendingAttachment = null
+    it.pendingAttachmentName = ""
+  }
+
+  fun generateQuickPassword() {
+    viewModelScope.launch {
+      runCatching {
+        withContext(Dispatchers.IO) {
+          generatePassword(FfiPasswordOptions(20u, true, true, true, true, true))
+        }
+      }.onSuccess { generated ->
+        set { it.password = generated; it.passwordLoaded = true }
+      }.onFailure { error.value = it.message ?: "生成失败" }
+    }
+  }
 
   fun save(onSaved: (String) -> Unit) {
     if (busy.value) return
@@ -133,22 +160,29 @@ internal class EditorModel(private val vault: OpenVault, private val entryId: St
           summary.id
         }
         s.pendingAttachment?.fill(0)
+        dirty.value = false
         onSaved(id)
       } catch (e: Exception) { error.value = e.explain() } finally { busy.value = false }
     }
+  }
+
+  override fun onCleared() {
+    state.value.pendingAttachment?.fill(0)
+    super.onCleared()
   }
 }
 
 @Composable
 internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, onBack: () -> Unit, onSaved: (String) -> Unit) {
-  val model = scoped(vault.id, entryId) { EditorModel(vault, entryId) }
+  val model = scoped(vault.id, entryId, prefill) { EditorModel(vault, entryId, prefill) }
   val state by model.state.collectAsStateWithLifecycle()
+  val dirty by model.dirty.collectAsStateWithLifecycle()
   val error by model.error.collectAsStateWithLifecycle()
   val busy by model.busy.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val scanTotp = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_TEXT)?.takeIf { it.isNotBlank() }?.let { scanned ->
-      model.set { it.totp = scanned }
+      model.set { it.totp = scanned; it.totpLoaded = true }
     }
   }
   val openAttachment = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -169,23 +203,44 @@ internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, o
   var newFieldKey by remember { mutableStateOf("") }
   var newFieldValue by remember { mutableStateOf("") }
   var newFieldProtected by remember { mutableStateOf(false) }
-  BackHandler { if (!busy) onBack() }
-  Page(if (entryId == null) tr("新建条目", "New entry") else tr("编辑条目", "Edit entry"), if (!busy) onBack else null) {
+
+  fun requestBack() {
+    if (busy) return
+    if (dirty) confirmLeave = true else onBack()
+  }
+  BackHandler { requestBack() }
+
+  Page(if (entryId == null) tr("新建条目", "New entry") else tr("编辑条目", "Edit entry"), if (!busy) ::requestBack else null) {
     val c = zvColors()
-    if (error != null) ZvBanner(error!!, true)
+    if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
     ZvSectionTitle(tr("基本信息", "Basics"))
     ZvCard {
       ZvField(tr("标题", "Title"), state.title, { v -> model.set { it.title = v } })
-      ZvField(tr("用户名", "Username"), state.username, { v -> model.set { it.username = v } })
-      ZvField(tr("密码", "Password"), state.password, { v -> model.set { it.password = v } }, secret = true)
-      ZvField(tr("网址", "URL"), state.url, { v -> model.set { it.url = v } })
+      ZvField(tr("用户名", "Username"), state.username, { v -> model.set { it.username = v } }, leadingIcon = ZvIcons.Person)
+      ZvField(
+        tr("密码", "Password"),
+        state.password,
+        { v -> model.set { it.password = v } },
+        secret = true,
+        leadingIcon = ZvIcons.Key,
+        suffix = {
+          ZvIconButton(
+            ZvIcons.AutoAwesome,
+            tr("随机生成强密码", "Generate password"),
+            onClick = { model.generateQuickPassword() },
+            outlined = false,
+            tint = c.action,
+          )
+        },
+      )
+      ZvField(tr("网址", "URL"), state.url, { v -> model.set { it.url = v } }, leadingIcon = ZvIcons.Link)
       ZvField(tr("备注", "Notes"), state.notes, { v -> model.set { it.notes = v } }, singleLine = false)
-      ZvField(tr("标签（逗号分隔）", "Tags (comma separated)"), state.tags, { v -> model.set { it.tags = v } })
+      ZvField(tr("标签（逗号分隔）", "Tags (comma separated)"), state.tags, { v -> model.set { it.tags = v } }, leadingIcon = ZvIcons.Tag)
     }
     ZvSectionTitle(tr("双因素认证 (2FA)", "Two-factor authentication"))
     ZvCard {
-      ZvField(tr("2FA 密钥或 otpauth 链接", "2FA secret or otpauth URI"), state.totp, { v -> model.set { it.totp = v } })
-      ZvButton(tr("扫描二维码导入 2FA", "Scan QR code for 2FA"), { scanTotp.launch(android.content.Intent(context, QrScannerActivity::class.java)) }, secondary = true, icon = ZvIcons.Qr)
+      ZvField(tr("2FA 密钥或 otpauth 链接", "2FA secret or otpauth URI"), state.totp, { v -> model.set { it.totp = v } }, leadingIcon = ZvIcons.Timer)
+      ZvButton(tr("扫描二维码导入 2FA", "Scan QR code for 2FA"), { scanTotp.launch(Intent(context, QrScannerActivity::class.java)) }, secondary = true, icon = ZvIcons.Qr)
     }
     ZvSectionTitle(tr("分组与到期", "Group & expiry"))
     ZvCard {
@@ -194,24 +249,34 @@ internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, o
       if (state.groups.isNotEmpty()) {
         Text(tr("所属分组", "Group"), color = c.textSecondary, style = ZvType.label)
         ChipsWrap {
-          state.groups.forEach { group -> ZvChip(group.name, state.groupId == group.id, horizontalPadding = 12.dp) { model.set { it.groupId = group.id } } }
+          state.groups.forEach { group -> ZvChip(group.name, state.groupId == group.id, horizontalPadding = ZvSpace.s3) { model.set { it.groupId = group.id } } }
         }
       }
     }
     ZvSectionTitle(tr("自定义字段", "Custom fields"))
     ZvCard {
       if (state.protectedFieldNames.isNotEmpty()) {
-        Text(tr("受保护字段（不在编辑页展开，保持不变）：${state.protectedFieldNames.joinToString("、")}", "Protected fields preserved untouched: ${state.protectedFieldNames.joinToString(", ")}"), color = c.textMuted, style = ZvType.meta)
+        Text(
+          tr("受保护字段（保持不变）：${state.protectedFieldNames.joinToString("、")}", "Protected fields preserved: ${state.protectedFieldNames.joinToString(", ")}"),
+          color = c.textMuted, style = ZvType.caption,
+        )
       }
       if (state.customFields.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Column(Modifier.fillMaxWidth()) {
           state.customFields.forEachIndexed { index, field ->
-            ZvRow(field.key, field.value.orEmpty(), tr("删除", "Remove"), icon = ZvIcons.Key) {
-              model.set { s ->
-                s.customFields = s.customFields.filterNot { it.key == field.key }
-                s.removedCustomFields = (s.removedCustomFields + field.key).distinct()
-              }
-            }
+            ZvKvRow(
+              label = field.key,
+              value = field.value.orEmpty(),
+              stacked = true,
+              trailingIcon = ZvIcons.Delete,
+              trailingLabel = tr("删除 ${field.key}", "Remove ${field.key}"),
+              onTrailingClick = {
+                model.set { s ->
+                  s.customFields = s.customFields.filterNot { it.key == field.key }
+                  s.removedCustomFields = (s.removedCustomFields + field.key).distinct()
+                }
+              },
+            )
             if (index < state.customFields.lastIndex) ZvDivider()
           }
         }
@@ -234,18 +299,41 @@ internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, o
     ZvSectionTitle(tr("附件", "Attachments"))
     ZvCard {
       if (state.existing.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        Column(Modifier.fillMaxWidth()) {
           state.existing.forEachIndexed { index, meta ->
-            ZvRow(meta.name, "${meta.size} B", showChevron = false, icon = ZvIcons.File)
+            ZvKvRow(meta.name, "${meta.size} B", mono = true)
             if (index < state.existing.lastIndex) ZvDivider()
           }
         }
       }
+      state.pendingAttachment?.let { bytes ->
+        ZvKvRow(
+          label = tr("待保存附件", "Pending attachment"),
+          value = "${state.pendingAttachmentName} · ${bytes.size} B",
+          stacked = true,
+          trailingIcon = ZvIcons.Close,
+          trailingLabel = tr("移除待保存附件", "Remove pending attachment"),
+          onTrailingClick = { model.clearPendingAttachment() },
+        )
+      }
       ZvButton(tr("添加附件（≤ 8 MiB）", "Add attachment (≤ 8 MiB)"), { openAttachment.launch(arrayOf("*/*")) }, secondary = true, icon = ZvIcons.File)
-      state.pendingAttachment?.let { bytes -> ZvBanner(tr("待保存附件：${state.pendingAttachmentName}（${bytes.size} 字节）", "Attachment pending: ${state.pendingAttachmentName} (${bytes.size} bytes)")) }
     }
-    if (vault.readOnly) ZvBanner(tr("只读模式已开启", "Read-only mode is on"), true)
+    if (vault.readOnly) ZvBanner(tr("只读模式已开启", "Read-only mode is on"), tone = ZvTone.Warning)
     ZvButton(tr("保存", "Save"), { model.save(onSaved) }, enabled = !busy && !vault.readOnly, icon = ZvIcons.Check)
+  }
+
+  if (confirmLeave) {
+    Confirm(
+      title = tr("放弃未保存的修改？", "Discard unsaved changes?"),
+      message = tr("离开后当前填写的字段与待保存附件将被清除。", "Edits and pending attachments will be cleared."),
+      confirmLabel = tr("放弃并离开", "Discard"),
+      danger = true,
+      cancel = { confirmLeave = false },
+      accept = {
+        confirmLeave = false
+        onBack()
+      },
+    )
   }
 }
 
@@ -295,6 +383,14 @@ private fun strengthLabel(raw: String): String = when (raw) {
 }
 
 @Composable
+private fun LegendDot(color: Color, label: String) {
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+    Text(label, color = zvColors().textMuted, style = ZvType.caption)
+  }
+}
+
+@Composable
 internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (String) -> Unit) {
   val model = scoped(vault.id) { GeneratorModel(vault) }
   val value by model.value.collectAsStateWithLifecycle()
@@ -309,19 +405,18 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
   var digits by remember { mutableStateOf(true) }
   var symbols by remember { mutableStateOf(true) }
   var exclude by remember { mutableStateOf(true) }
+
+  val activeSets = listOf(upper, lower, digits, symbols).count { it }
   fun regenerate() = model.generate(mode, if (mode == "pin") pinLength else length, words, upper, lower, digits, symbols, exclude)
   LaunchedEffect(mode, length, pinLength, words, upper, lower, digits, symbols, exclude) { regenerate() }
+
+  val bottomChrome = LocalZvBottomChromeHeight.current
   PageFixed(tr("生成器", "Generator"), actions = {
     ZvIconButton(ZvIcons.Lock, tr("锁定密码库", "Lock vault"), { root.lock() })
   }) {
     val c = zvColors()
     val current = when (mode) { "phrase" -> words; "pin" -> pinLength; else -> length }
     val unit = when (mode) { "phrase" -> tr(" 词", " words"); "pin" -> tr(" 位", " digits"); else -> tr(" 位", " chars") }
-    val summary = when (mode) {
-      "phrase" -> tr("$words 词", "$words words")
-      "pin" -> tr("$pinLength 位", "$pinLength digits")
-      else -> tr("$length 位", "$length chars")
-    }
     val presets = when (mode) {
       "phrase" -> listOf(4, 5, 6, 8, 10, 12)
       "pin" -> listOf(4, 6, 8, 12, 16)
@@ -334,56 +429,64 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
       Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()) {
-        Box(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Box(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = ZvSpace.s4, vertical = ZvSpace.s2)) {
           ZvSegmented(
             listOf("password" to tr("密码", "Password"), "phrase" to tr("词组", "Passphrase"), "pin" to "PIN"),
             mode,
           ) { mode = it }
         }
         Column(
-          Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = ZvSpace.s4),
+          verticalArrangement = Arrangement.spacedBy(ZvSpace.s4),
         ) {
-          ZvCard(spacing = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text(tr("生成结果", "Generated"), color = c.textSecondary, style = ZvType.label, modifier = Modifier.weight(1f))
-              ZvBadge(summary)
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
+          // 精密输出仪表卡：固定单行高度防滑块拖拽跳动
+          ZvCard(spacing = ZvSpace.s3) {
+            Box(
+              Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(ZvShape.control)
+                .background(c.surfaceNested).padding(horizontal = ZvSpace.s3, vertical = ZvSpace.s3),
+              contentAlignment = Alignment.CenterStart,
+            ) {
               if (value.isEmpty()) Text(tr("正在生成…", "Generating…"), color = c.textMuted, style = ZvType.meta)
-              else PasswordGlyphs(
-                value, false,
-                style = ZvType.password.copy(fontSize = ZvFontSize.xl, lineHeight = ZvFontSize.xl * 1.5f),
-                singleLine = true,
-              )
+              else PasswordGlyphs(value, masked = false, style = ZvType.monoLg, singleLine = true)
+            }
+            if (mode == "password") {
+              Row(horizontalArrangement = Arrangement.spacedBy(ZvSpace.s3)) {
+                LegendDot(c.syntaxLetter, tr("字母", "Letters"))
+                LegendDot(c.syntaxDigit, tr("数字", "Digits"))
+                LegendDot(c.syntaxSymbol, tr("符号", "Symbols"))
+              }
             }
             report?.let { r ->
-              val (meterColor, fraction) = when (r.label) {
-                "极强" -> c.success to 1f
-                "强" -> c.success to 0.8f
-                "一般" -> c.warning to 0.55f
-                "较弱" -> c.danger to 0.35f
-                "极弱" -> c.danger to 0.18f
-                else -> c.textMuted to 0.08f
+              val (meterColor, activeSegments) = when (r.label) {
+                "极强" -> c.success to 4
+                "强" -> c.success to 3
+                "一般" -> c.warning to 2
+                "较弱" -> c.danger to 1
+                "极弱" -> c.danger to 1
+                else -> c.textMuted to 0
               }
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(strengthLabel(r.label), color = meterColor, style = ZvType.label, modifier = Modifier.weight(1f))
-                Text("${r.entropyBits} bit", color = c.textMuted, style = ZvType.caption)
+                Text("${r.entropyBits} bit", color = c.textMuted, style = ZvType.numericCaption)
               }
-              Box(Modifier.fillMaxWidth().height(6.dp).clip(ZvShape.pill).background(c.surfaceSunken)) {
-                Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(ZvShape.pill).background(meterColor))
+              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ZvSpace.s1)) {
+                repeat(4) { idx ->
+                  Box(
+                    Modifier.weight(1f).height(5.dp).clip(ZvShape.pill)
+                      .background(if (idx < activeSegments) meterColor else c.surfaceSunken),
+                  )
+                }
               }
             }
           }
-          if (error != null) ZvBanner(error!!, true)
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          if (error != null) ZvBanner(error!!, tone = ZvTone.Danger)
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ZvSpace.s2)) {
             ZvButton(tr("重新生成", "Regenerate"), { regenerate() }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Refresh)
-            ZvButton(tr("复制", "Copy"), { model.copy() }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Copy, enabled = value.isNotEmpty())
+            ZvButton(tr("复制", "Copy"), { model.copy() }, Modifier.weight(1f), tonal = true, icon = ZvIcons.Copy, enabled = value.isNotEmpty())
           }
           ZvButton(tr("用此密码新建条目", "Use in new entry"), { if (value.isNotEmpty()) onUse(value) }, enabled = value.isNotEmpty(), icon = ZvIcons.Add)
           ZvSectionTitle(tr("生成选项", "Options"))
-          ZvCard(spacing = 12.dp) {
+          ZvCard(spacing = ZvSpace.s3) {
             when (mode) {
               "phrase" -> ZvSliderRow(tr("词数", "Words"), words, 4..12, { words = it }, unit = unit)
               "pin" -> ZvSliderRow(tr("位数", "Digits"), pinLength, 4..16, { pinLength = it }, unit = unit)
@@ -391,25 +494,25 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
             }
             Text(tr("快捷预设", "Presets"), color = c.textSecondary, style = ZvType.label)
             ChipsWrap {
-              presets.forEach { n -> ZvChip(n.toString(), current == n, horizontalPadding = 12.dp) { setCurrent(n) } }
+              presets.forEach { n -> ZvChip(n.toString(), current == n, horizontalPadding = ZvSpace.s3) { setCurrent(n) } }
             }
             if (mode == "password") {
               Text(tr("字符集", "Character sets"), color = c.textSecondary, style = ZvType.label)
               ChipsWrap {
-                ZvChip("A-Z", upper, horizontalPadding = 12.dp) { upper = !upper }
-                ZvChip("a-z", lower, horizontalPadding = 12.dp) { lower = !lower }
-                ZvChip("0-9", digits, horizontalPadding = 12.dp) { digits = !digits }
-                ZvChip("!@#", symbols, horizontalPadding = 12.dp) { symbols = !symbols }
-                ZvChip(tr("排除易混淆", "No ambiguous"), exclude, horizontalPadding = 12.dp) { exclude = !exclude }
+                ZvChip("A-Z", upper, enabled = !upper || activeSets > 1, horizontalPadding = ZvSpace.s3) { upper = !upper }
+                ZvChip("a-z", lower, enabled = !lower || activeSets > 1, horizontalPadding = ZvSpace.s3) { lower = !lower }
+                ZvChip("0-9", digits, enabled = !digits || activeSets > 1, horizontalPadding = ZvSpace.s3) { digits = !digits }
+                ZvChip("!@#", symbols, enabled = !symbols || activeSets > 1, horizontalPadding = ZvSpace.s3) { symbols = !symbols }
+                ZvChip(tr("排除易混淆", "No ambiguous"), exclude, horizontalPadding = ZvSpace.s3) { exclude = !exclude }
               }
             }
           }
-          Spacer(Modifier.height(124.dp))
+          Spacer(Modifier.height(bottomChrome + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + ZvSpace.s10))
         }
       }
       Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
-          .background(Brush.verticalGradient(listOf(Color.Transparent, c.background.copy(alpha = 0.92f), c.background))),
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(ZvSpace.s16)
+          .background(Brush.verticalGradient(listOf(Color.Transparent, c.background.copy(alpha = ZvOpacity.fadeMid), c.background))),
       )
     }
   }

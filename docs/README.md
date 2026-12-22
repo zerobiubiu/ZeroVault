@@ -68,6 +68,8 @@
 | [0026-Compose 动态交互重构（悬浮 Dock / 动态搜索 / 折叠标题 / 触觉）](changes/0026-dynamic-ui-interactions.md) | 变更记录 | 已实现（待发布） | 悬浮透明 Dock 支持按住拖动切换与滚动隐藏；搜索默认折叠、点击/顶部下拉展开；标题随滚动收起；分段控件支持拖动与固定头；根/标签/路由/弹层平顺过渡；全控件分级触觉 |
 | [0027-首页列表单行工具栏、新建按钮缩放显隐与底部系统横条优化](changes/0027-list-toolbar-fab-and-system-bar.md) | 变更记录 | 已实现（待发布） | 新建 FAB 缩放/淡出显隐；分类下拉胶囊/分组/排序/刷新压缩单行不横滚；分类空态修正；关闭系统栏强制对比遮罩并增加页面底部渐隐与安全留白 |
 | [0028-整体设计风格、对齐与一致性打磨](changes/0028-overall-design-consistency.md) | 变更记录 | 已实现（待发布） | 统一卡片表面/描边次级按钮/填充输入框/16dp 栅格/多选项换行/右对齐键值行/语义空态图标；浅色、深色与 1.3 字体缩放逐屏验证 |
+| [0029-设计语言 3.0「精密金库」重构与体验断层修复](changes/0029-precision-vault-design-system-redesign.md) | 变更记录 | 已实现（待发布） | 重塑精密金库设计语言（浅/深/纯黑 OLED 126 组对比度）、M3 桥接、宽屏 NavRail、原生 Autofill/QR 同源令牌、详情分色/星标/实时 2FA/二次确认/prefill 等全量修复与模拟器验收 |
+| [0030-修复滑动收起时 Dock 与新建 FAB 动画冲突](changes/0030-fix-dock-fab-collapse-conflict.md) | 变更记录 | 已实现（待发布） | 稳定 `bottomChromeHeight` 消除 FAB 瞬移撞击 Dock 与列表底部留白抖动，收紧 FAB 退出缓动并真机覆盖安装 |
 
 ### 问题排查 (`docs/troubleshooting/`)
 
