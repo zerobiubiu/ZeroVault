@@ -2,7 +2,7 @@
 
 **ZeroVault** 是一款面向 Android 的开源 KeePass（`.kdbx`）密码管理器，采用 **Jetpack Compose + Android 原生 Kotlin 系统层 + Rust 核心（UniFFI）** 构建。仓库保留 `com.zerovault.app`、旧版私有目录、Keystore v1/v2 信封和 SAF 持久化 URI 的原位兼容。
 
-当前版本：`0.9.0`（`versionCode 13`，以 `android/app/build.gradle` 为准）。
+当前版本：`0.9.1`（`versionCode 14`，以 `android/app/build.gradle` 为准）。
 
 > **安装说明**：0.8.0 起使用同一正式发布证书签名。旧版 v0.7.0 及更早版本使用调试证书签名，无法直接覆盖安装；请先导出 `.kdbx` 密码库，卸载旧版后安装新版本并重新导入。0.8.0 及后续版本（含 0.9.0）可直接覆盖升级并保留应用数据。
 

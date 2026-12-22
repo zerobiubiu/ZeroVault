@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,7 +41,8 @@ private fun PageTopBar(title: String, back: (() -> Unit)?, actions: @Composable 
       verticalAlignment = Alignment.CenterVertically) {
       if (back != null) ZvIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("返回", "Back"), back)
       Text(
-        title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+        title,
+        Modifier.weight(1f).padding(start = if (back != null) 8.dp else 4.dp, end = 8.dp).semantics { heading() },
         style = ZvType.title, color = zvColors().text, maxLines = 1,
       )
       actions()
@@ -49,17 +52,22 @@ private fun PageTopBar(title: String, back: (() -> Unit)?, actions: @Composable 
 
 @Composable
 internal fun Page(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {},
-  bottomInset: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+  bottomInset: Dp = 32.dp, content: @Composable ColumnScope.() -> Unit) {
   Column(Modifier.fillMaxSize().background(zvColors().background)) {
     PageTopBar(title, back, actions)
+    val background = zvColors().background
     Box(Modifier.weight(1f).fillMaxWidth()) {
       Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp)) {
+          verticalArrangement = Arrangement.spacedBy(16.dp)) {
           content()
           Spacer(Modifier.height(bottomInset))
         }
       }
+      Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp)
+          .background(Brush.verticalGradient(listOf(Color.Transparent, background.copy(alpha = 0.92f), background))),
+      )
     }
   }
 }

@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -176,7 +178,7 @@ internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, o
       ZvField(tr("标题", "Title"), state.title, { v -> model.set { it.title = v } })
       ZvField(tr("用户名", "Username"), state.username, { v -> model.set { it.username = v } })
       ZvField(tr("密码", "Password"), state.password, { v -> model.set { it.password = v } }, secret = true)
-      ZvField("URL", state.url, { v -> model.set { it.url = v } })
+      ZvField(tr("网址", "URL"), state.url, { v -> model.set { it.url = v } })
       ZvField(tr("备注", "Notes"), state.notes, { v -> model.set { it.notes = v } }, singleLine = false)
       ZvField(tr("标签（逗号分隔）", "Tags (comma separated)"), state.tags, { v -> model.set { it.tags = v } })
     }
@@ -191,8 +193,8 @@ internal fun EditorScreen(vault: OpenVault, entryId: String?, prefill: String, o
       if (state.expires) ZvField(tr("到期时间（ISO）", "Expiry (ISO)"), state.expiryTime, { v -> model.set { it.expiryTime = v } })
       if (state.groups.isNotEmpty()) {
         Text(tr("所属分组", "Group"), color = c.textSecondary, style = ZvType.label)
-        Chips {
-          state.groups.forEach { group -> ZvChip(group.name, state.groupId == group.id) { model.set { it.groupId = group.id } } }
+        ChipsWrap {
+          state.groups.forEach { group -> ZvChip(group.name, state.groupId == group.id, horizontalPadding = 12.dp) { model.set { it.groupId = group.id } } }
         }
       }
     }
@@ -341,9 +343,9 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
         Column(
           Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          ZvCard(spacing = 14.dp) {
+          ZvCard(spacing = 16.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Text(tr("生成结果", "Generated"), color = c.textSecondary, style = ZvType.label, modifier = Modifier.weight(1f))
               ZvBadge(summary)
@@ -375,7 +377,7 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
             }
           }
           if (error != null) ZvBanner(error!!, true)
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ZvButton(tr("重新生成", "Regenerate"), { regenerate() }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Refresh)
             ZvButton(tr("复制", "Copy"), { model.copy() }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Copy, enabled = value.isNotEmpty())
           }
@@ -388,23 +390,27 @@ internal fun GeneratorScreen(root: ProfilesViewModel, vault: OpenVault, onUse: (
               else -> ZvSliderRow(tr("长度", "Length"), length, 8..64, { length = it }, unit = unit)
             }
             Text(tr("快捷预设", "Presets"), color = c.textSecondary, style = ZvType.label)
-            Chips {
-              presets.forEach { n -> ZvChip(n.toString(), current == n) { setCurrent(n) } }
+            ChipsWrap {
+              presets.forEach { n -> ZvChip(n.toString(), current == n, horizontalPadding = 12.dp) { setCurrent(n) } }
             }
             if (mode == "password") {
               Text(tr("字符集", "Character sets"), color = c.textSecondary, style = ZvType.label)
-              Chips {
-                ZvChip("A-Z", upper) { upper = !upper }
-                ZvChip("a-z", lower) { lower = !lower }
-                ZvChip("0-9", digits) { digits = !digits }
-                ZvChip("!@#", symbols) { symbols = !symbols }
-                ZvChip(tr("排除易混淆", "No ambiguous"), exclude) { exclude = !exclude }
+              ChipsWrap {
+                ZvChip("A-Z", upper, horizontalPadding = 12.dp) { upper = !upper }
+                ZvChip("a-z", lower, horizontalPadding = 12.dp) { lower = !lower }
+                ZvChip("0-9", digits, horizontalPadding = 12.dp) { digits = !digits }
+                ZvChip("!@#", symbols, horizontalPadding = 12.dp) { symbols = !symbols }
+                ZvChip(tr("排除易混淆", "No ambiguous"), exclude, horizontalPadding = 12.dp) { exclude = !exclude }
               }
             }
           }
           Spacer(Modifier.height(124.dp))
         }
       }
+      Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
+          .background(Brush.verticalGradient(listOf(Color.Transparent, c.background.copy(alpha = 0.92f), c.background))),
+      )
     }
   }
 }

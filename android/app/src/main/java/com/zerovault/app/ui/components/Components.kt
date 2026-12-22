@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.zerovault.app.ui.model.avatarColorIndex
 import com.zerovault.app.ui.theme.*
 import kotlin.math.min
@@ -90,6 +92,8 @@ object ZvIcons {
   val TabGenerator = Icons.Rounded.AutoAwesome
   val AutoAwesome = Icons.Rounded.AutoAwesome
   val Search = Icons.Rounded.Search
+  val Sort = Icons.Rounded.SwapVert
+  val Filter = Icons.Rounded.FilterList
   val Visibility = Icons.Rounded.Visibility
   val VisibilityOff = Icons.Rounded.VisibilityOff
   val Copy = Icons.Rounded.ContentCopy
@@ -137,22 +141,24 @@ fun ZvButton(
     !enabled -> c.surfacePressed
     secondary && danger -> c.dangerSubtle
     danger -> c.danger
-    secondary -> c.actionSubtle
+    secondary -> c.surface
     else -> c.action
   }
   val fg = when {
     !enabled -> c.textMuted
     secondary && danger -> c.dangerSubtleText
     danger -> c.dangerText
-    secondary -> c.actionSubtleText
+    secondary -> c.text
     else -> c.actionText
   }
-  val elevated = enabled && !secondary && !danger
+  val outlined = secondary && !danger
+  val elevated = enabled && !secondary && !danger && !c.isDark
   val haptics = rememberZvHaptics()
   Row(
     modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
       .then(if (elevated) Modifier.shadow(ZvElevation.sm, shape, clip = false) else Modifier)
       .clip(shape).background(bg)
+      .then(if (outlined) Modifier.border(1.dp, if (enabled) c.borderStrong else c.borderSubtle, shape) else Modifier)
       .clickable(enabled = enabled, role = Role.Button, onClick = {
         when {
           danger -> haptics.reject()
@@ -235,7 +241,7 @@ fun ZvField(
         .then(textModifier)
         .onFocusChanged { focused = it.isFocused }
         .semantics { if (secret) contentDescription = if (visible) shownLabel else hiddenLabel }
-        .clip(shape).background(if (enabled) c.surfaceRaised else c.surfacePressed)
+        .clip(shape).background(if (enabled) c.surfaceNested else c.surfacePressed)
         .border(borderWidth, borderColor, shape)
         .padding(start = if (leadingIcon != null) 12.dp else 14.dp, end = if (secret) 0.dp else 14.dp),
       decorationBox = { inner ->
@@ -321,6 +327,12 @@ fun ZvRow(
   }
 }
 
+/** 统一卡片层级：浅色用柔和投影，深色用细描边，不叠加两者。 */
+fun Modifier.zvCardSurface(c: ZvColors, shape: Shape = ZvShape.card, elevation: Dp = ZvElevation.sm): Modifier =
+  then(if (c.isDark) Modifier else Modifier.shadow(elevation, shape, clip = false))
+    .clip(shape).background(c.surface)
+    .then(if (c.isDark) Modifier.border(1.dp, c.borderSubtle, shape) else Modifier)
+
 @Composable
 fun ZvCard(
   modifier: Modifier = Modifier,
@@ -329,13 +341,8 @@ fun ZvCard(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val c = zvColors()
-  val shape = ZvShape.card
   Column(
-    modifier.fillMaxWidth()
-      .then(if (c.isDark) Modifier else Modifier.shadow(ZvElevation.sm, shape, clip = false))
-      .clip(shape).background(c.surface)
-      .then(if (c.isDark) Modifier.border(1.dp, c.borderSubtle, shape) else Modifier)
-      .padding(contentPadding),
+    modifier.fillMaxWidth().zvCardSurface(c).padding(contentPadding),
     verticalArrangement = Arrangement.spacedBy(spacing), content = content,
   )
 }
@@ -473,7 +480,7 @@ fun ZvSwitch(title: String, checked: Boolean, enabled: Boolean = true, subtitle:
 }
 
 @Composable
-fun ZvChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun ZvChip(label: String, selected: Boolean, enabled: Boolean = true, horizontalPadding: Dp = 14.dp, onClick: () -> Unit) {
   val c = zvColors()
   val haptics = rememberZvHaptics()
   val shape = ZvShape.pill
@@ -488,7 +495,7 @@ fun ZvChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: (
     Row(
       Modifier.clip(shape).background(if (selected) c.actionSubtle else c.surface)
         .then(if (!selected) Modifier.border(1.dp, c.borderSubtle, shape) else Modifier)
-        .padding(horizontal = 14.dp, vertical = 8.dp),
+        .padding(horizontal = horizontalPadding, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
@@ -739,7 +746,7 @@ fun ZvSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope
   )
   BackHandler(onBack = { haptics.tick(); onClose() })
   Box(
-    Modifier.fillMaxSize().graphicsLayer { alpha = enter }.background(c.scrim)
+    Modifier.fillMaxSize().zIndex(50f).graphicsLayer { alpha = enter }.background(c.scrim)
       .clickable(role = Role.Button, onClickLabel = tr("关闭", "Close"), onClick = {
         haptics.tick()
         onClose()
@@ -788,7 +795,7 @@ fun ZvSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope
 fun ZvSectionTitle(text: String) {
   Text(
     text, color = zvColors().textMuted, style = ZvType.section.copy(letterSpacing = 0.4.sp),
-    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+    modifier = Modifier.padding(top = 8.dp),
   )
 }
 
@@ -817,8 +824,8 @@ fun ZvBanner(text: String, error: Boolean = false) {
   val c = zvColors()
   Row(
     Modifier.fillMaxWidth().clip(ZvShape.control)
-      .background(if (error) c.dangerSubtle else c.infoSubtle).padding(14.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top,
+      .background(if (error) c.dangerSubtle else c.infoSubtle).padding(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
   ) {
     Icon(
       if (error) ZvIcons.Warning else ZvIcons.Info, null,
@@ -832,14 +839,14 @@ fun ZvBanner(text: String, error: Boolean = false) {
 }
 
 @Composable
-fun ZvEmpty(title: String, subtitle: String? = null) {
+fun ZvEmpty(title: String, subtitle: String? = null, icon: ImageVector = ZvIcons.Vault) {
   val c = zvColors()
   Column(
     Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp),
-    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Box(Modifier.size(64.dp).clip(CircleShape).background(c.actionSubtle), contentAlignment = Alignment.Center) {
-      Icon(ZvIcons.Vault, null, tint = c.actionSubtleText, modifier = Modifier.size(30.dp))
+      Icon(icon, null, tint = c.actionSubtleText, modifier = Modifier.size(28.dp))
     }
     Text(title, color = c.text, style = ZvType.bodyStrong, textAlign = TextAlign.Center)
     subtitle?.let { Text(it, color = c.textMuted, style = ZvType.meta, textAlign = TextAlign.Center) }

@@ -6,7 +6,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -328,7 +327,7 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
           Modifier.weight(1f).padding(horizontal = 8.dp), style = ZvType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
       }
-      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(browserUrl, color = c.textMuted, style = ZvType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Chips {
           ZvChip(tr("上一级", "Up"), false, enabled = parent != null && !browserLoading) {
@@ -348,7 +347,11 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
         browserError?.let { ZvBanner(it, true) }
       }
       if (!browserLoading && browserError == null && sorted.isEmpty()) {
-        ZvEmpty(tr("此目录下没有可浏览的文件。", "No files to browse here"), tr("返回上一级或检查目录地址。", "Go up a folder or check the directory URL."))
+        ZvEmpty(
+          tr("此目录下没有可浏览的文件。", "No files to browse here"),
+          tr("返回上一级或检查目录地址。", "Go up a folder or check the directory URL."),
+          icon = ZvIcons.FolderOpen,
+        )
       } else {
         LazyColumn(
           Modifier.weight(1f).fillMaxWidth(),
@@ -363,10 +366,7 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
             val trailing = if (item.isDirectory) tr("打开", "Open")
               else if (matches) (if (target == DavBrowserTarget.Vault) "KDBX" else tr("密钥", "Key"))
               else tr("选择", "Select")
-            Box(
-              Modifier.fillMaxWidth().clip(ZvShape.card).background(c.surface)
-                .border(1.dp, c.borderSubtle, ZvShape.card).padding(horizontal = 14.dp),
-            ) {
+            Box(Modifier.fillMaxWidth().zvCardSurface(c, ZvShape.card, ZvElevation.xs).padding(horizontal = 16.dp)) {
               ZvRow(
                 displayName, subtitle, trailing, showChevron = item.isDirectory,
                 icon = if (item.isDirectory) ZvIcons.Folder else ZvIcons.File,
@@ -450,18 +450,18 @@ internal fun SourceScreen(root: ProfilesViewModel, request: Source) {
         ZvButton(tr("选择 .kdbx 文件", "Choose .kdbx file"), { choose.launch(arrayOf("*/*")) }, secondary = true, icon = ZvIcons.FolderOpen)
       } else {
         Text(tr("KDBX 版本", "KDBX version"), color = c.textSecondary, style = ZvType.label)
-        Chips {
+        ChipsWrap {
           listOf(FfiKdbxVersion.KDBX41 to "4.1", FfiKdbxVersion.KDBX40 to "4.0", FfiKdbxVersion.KDBX31 to "3.1").forEach { (v, label) ->
-            ZvChip("KDBX $label", format == v) { format = v }
+            ZvChip("KDBX $label", format == v, horizontalPadding = 12.dp) { format = v }
           }
         }
       }
     }
     ZvSectionTitle(tr("密钥文件", "Key file"))
     ZvCard {
-      Chips {
+      ChipsWrap {
         listOf("none" to tr("无", "None"), "local-saf" to tr("本地", "Local"), "webdav" to "WebDAV").forEach { (id, label) ->
-          ZvChip(label, keyMode == id) { keyMode = id; if (id == "none") keyOnly = false }
+          ZvChip(label, keyMode == id, horizontalPadding = 12.dp) { keyMode = id; if (id == "none") keyOnly = false }
         }
       }
       if (keyMode == "local-saf") {

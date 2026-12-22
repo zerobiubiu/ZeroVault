@@ -424,16 +424,16 @@ internal fun SettingsScreen(root: ProfilesViewModel, vault: OpenVault, onPush: (
     val c = zvColors()
     if (error != null) ZvBanner(error!!, true)
     ZvSectionTitle(tr("外观与语言", "Appearance & language"))
-    ZvCard(spacing = 14.dp) {
+    ZvCard(spacing = 16.dp) {
       Text(tr("界面语言", "Language"), color = c.textSecondary, style = ZvType.label)
-      Chips {
-        ZvChip("中文", settings.optString("language", "zh-CN") == "zh-CN") { model.update { it.put("language", "zh-CN") } }
-        ZvChip("English", settings.optString("language") == "en") { model.update { it.put("language", "en") } }
+      ChipsWrap {
+        ZvChip("中文", settings.optString("language", "zh-CN") == "zh-CN", horizontalPadding = 12.dp) { model.update { it.put("language", "zh-CN") } }
+        ZvChip("English", settings.optString("language") == "en", horizontalPadding = 12.dp) { model.update { it.put("language", "en") } }
       }
       Text(tr("外观主题", "Theme"), color = c.textSecondary, style = ZvType.label)
-      Chips {
+      ChipsWrap {
         listOf("system" to tr("跟随系统", "System"), "light" to tr("浅色", "Light"), "dark" to tr("深色", "Dark")).forEach { (id, label) ->
-          ZvChip(label, settings.optString("themeMode", "system") == id) { model.update { it.put("themeMode", id) } }
+          ZvChip(label, settings.optString("themeMode", "system") == id, horizontalPadding = 12.dp) { model.update { it.put("themeMode", id) } }
         }
       }
     }
@@ -450,11 +450,11 @@ internal fun SettingsScreen(root: ProfilesViewModel, vault: OpenVault, onPush: (
       ZvSwitch(tr("填充后复制 2FA 码", "Copy 2FA after fill"), settings.optBoolean("autofillCopyTotpEnabled", true)) { v -> model.update { it.put("autofillCopyTotpEnabled", v) } }
     }
     ZvSectionTitle(tr("切后台自动锁定", "Auto-lock after background"))
-    ZvCard(spacing = 10.dp) {
+    ZvCard(spacing = 12.dp) {
       Text(tr("离开应用后自动锁定时间", "Lock after leaving the app"), color = c.textSecondary, style = ZvType.label)
-      Chips {
+      ChipsWrap {
         listOf(0L to tr("立即", "Immediately"), 60_000L to "1 min", 300_000L to "5 min", 900_000L to "15 min", -1L to tr("从不", "Never")).forEach { (ms, label) ->
-          ZvChip(label, settings.optLong("autoLockTimeoutMs", 300000L) == ms) { model.update { it.put("autoLockTimeoutMs", ms) } }
+          ZvChip(label, settings.optLong("autoLockTimeoutMs", 300000L) == ms, horizontalPadding = 10.dp) { model.update { it.put("autoLockTimeoutMs", ms) } }
         }
       }
     }
@@ -538,7 +538,7 @@ internal fun GroupScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () -
   var name by remember { mutableStateOf("") }
   Page(tr("分组管理", "Groups"), onBack) {
     if (error != null) ZvBanner(error!!, true)
-    if (groups.isEmpty()) ZvEmpty(tr("还没有分组", "No groups yet"), tr("创建分组来整理密码条目。", "Create a group to organize entries."))
+    if (groups.isEmpty()) ZvEmpty(tr("还没有分组", "No groups yet"), tr("创建分组来整理密码条目。", "Create a group to organize entries."), icon = ZvIcons.Folder)
     else ZvCard(spacing = 0.dp, contentPadding = PaddingValues(horizontal = 16.dp)) {
       groups.forEachIndexed { index, group ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -674,16 +674,22 @@ internal fun CryptoScreen(root: ProfilesViewModel, vault: OpenVault, onBack: () 
   Page(tr("加密设置", "Encryption settings"), onBack) {
     if (error != null) ZvBanner(error!!, true)
     crypto?.let { c ->
-      ZvCard {
-        ZvRow(tr("KDBX 版本", "KDBX version"), versionLabel(c.version))
-        ZvRow(tr("外层加密", "Cipher"), cipherLabel(c.cipher))
-        ZvRow(tr("密钥派生", "KDF"), kdfLabel(c.kdf))
-        ZvRow(tr("KDF 参数", "KDF parameters"), listOfNotNull(
+      val rows = listOf(
+        tr("KDBX 版本", "KDBX version") to versionLabel(c.version),
+        tr("外层加密", "Cipher") to cipherLabel(c.cipher),
+        tr("密钥派生", "KDF") to kdfLabel(c.kdf),
+        tr("KDF 参数", "KDF parameters") to listOfNotNull(
           c.kdfIterations?.let { tr("${it} 次", "$it rounds") },
           c.kdfMemoryKib?.let { "$it KiB" },
           c.kdfParallelism?.let { tr("${it} 线程", "$it threads") },
           c.aesRounds?.let { tr("${it} 轮 AES", "$it AES rounds") },
-        ).joinToString(" / "))
+        ).joinToString(" / "),
+      )
+      ZvCard(spacing = 0.dp) {
+        rows.forEachIndexed { index, (label, value) ->
+          ZvRow(label, null, value, showChevron = false)
+          if (index < rows.lastIndex) ZvDivider()
+        }
       }
       if (c.version != FfiKdbxVersion.KDBX41) ZvButton(tr("升级到 KDBX 4.1（ChaCha20 + Argon2id）", "Upgrade to KDBX 4.1"), {
         model.updateCrypto(FfiCryptoPatch(FfiKdbxVersion.KDBX41, FfiCipher.CHA_CHA20, FfiKdfType.ARGON2_ID, 3uL, 65536uL, 2u, null))
@@ -708,15 +714,23 @@ internal fun DiagnosticsScreen(root: ProfilesViewModel, vault: OpenVault, onBack
   Page(tr("解锁诊断", "Unlock diagnostics"), onBack) {
     val t = timing
     if (t == null) Text(tr("没有可显示的诊断数据", "No diagnostics available"), color = zvColors().textMuted)
-    else ZvCard {
-      ZvRow(tr("KDF 耗时", "KDF"), "${t.kdfMs} ms")
-      ZvRow(tr("解密耗时", "Decrypt"), "${t.payloadMs} ms")
-      ZvRow(tr("XML 解析", "XML"), "${t.xmlMs} ms")
-      ZvRow(tr("总耗时", "Total"), "${t.totalMs} ms")
-      ZvRow(tr("文件大小", "File size"), "${t.fileBytes} bytes")
-      ZvRow(tr("KDF 参数", "KDF parameters"), localizedKdfSummary(t.kdfSummary))
-      ZvRow(tr("KDF 缓存命中", "KDF cache hit"), if (t.kdfCacheHit) tr("是", "Yes") else tr("否", "No"))
-      info?.let { i -> ZvRow(tr("格式", "Format"), "${versionLabel(i.version)} / ${cipherLabel(i.cipher)} / ${kdfLabel(i.kdf)}") }
+    else {
+      val rows = buildList {
+        add(tr("KDF 耗时", "KDF") to "${t.kdfMs} ms")
+        add(tr("解密耗时", "Decrypt") to "${t.payloadMs} ms")
+        add(tr("XML 解析", "XML") to "${t.xmlMs} ms")
+        add(tr("总耗时", "Total") to "${t.totalMs} ms")
+        add(tr("文件大小", "File size") to "${t.fileBytes} bytes")
+        add(tr("KDF 参数", "KDF parameters") to localizedKdfSummary(t.kdfSummary))
+        add(tr("KDF 缓存命中", "KDF cache hit") to if (t.kdfCacheHit) tr("是", "Yes") else tr("否", "No"))
+        info?.let { i -> add(tr("格式", "Format") to "${versionLabel(i.version)} / ${cipherLabel(i.cipher)} / ${kdfLabel(i.kdf)}") }
+      }
+      ZvCard(spacing = 0.dp) {
+        rows.forEachIndexed { index, (label, value) ->
+          ZvRow(label, null, value, showChevron = false)
+          if (index < rows.lastIndex) ZvDivider()
+        }
+      }
     }
   }
 }

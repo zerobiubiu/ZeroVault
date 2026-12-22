@@ -17,6 +17,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -33,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -45,13 +48,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
@@ -352,6 +359,8 @@ internal fun VaultHomeContent(root: ProfilesViewModel, vault: OpenVault) {
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
   var toast by remember { mutableStateOf<String?>(null) }
   var searchActive by rememberSaveable { mutableStateOf(false) }
+  var showSortSheet by remember { mutableStateOf(false) }
+  var showFilterSheet by remember { mutableStateOf(false) }
   val rows by listModel.rows.collectAsStateWithLifecycle()
   val groups by listModel.groups.collectAsStateWithLifecycle()
   val query by listModel.query.collectAsStateWithLifecycle()
@@ -387,6 +396,8 @@ internal fun VaultHomeContent(root: ProfilesViewModel, vault: OpenVault) {
   }
   LaunchedEffect(tab, stack.size) {
     toast = null
+    showSortSheet = false
+    showFilterSheet = false
     if (tab != "vault" && searchActive) {
       searchActive = false
       listModel.search("")
@@ -478,19 +489,12 @@ internal fun VaultHomeContent(root: ProfilesViewModel, vault: OpenVault) {
                   Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(0.44f)) {
                       VaultListPanel(
-                        profile, rows, visible, groups, query, filter, sort, asc, totp, vault.readOnly, busy, error, dockVisible,
-                        onQuery = listModel::search, onFilter = { filter = it }, onSort = { sort = when (sort) { EntrySort.Modified -> EntrySort.Title; EntrySort.Title -> EntrySort.Created; EntrySort.Created -> EntrySort.Modified }; asc = !asc },
-                        onGroup = { groupId = it; filter = EntryFilter.Group },
-                        onTag = { tag = it; filter = EntryFilter.Tag },
+                        visible, query, filter, sort, asc, totp, vault.readOnly, error, dockVisible && !searchActive,
+                        onQuery = listModel::search, onFilterClick = { showFilterSheet = true }, onSortClick = { showSortSheet = true },
                         onSelect = { selectedId = it },
-                        onEdit = { stack = stack + VaultRoute.Editor(it) },
-                        onDelete = { row, permanent -> listModel.delete(row, permanent) },
-                        onRestore = { listModel.restore(it) },
-                        onFavorite = { listModel.toggleFavorite(it) },
                         onRefresh = { listModel.refresh() },
                         onCreate = { stack = stack + VaultRoute.Editor() },
                         onGroups = { stack = stack + VaultRoute.Groups },
-                        onSettings = { stack = stack + VaultRoute.ChangePassword },
                         onEmptyRecycle = { listModel.emptyRecycle() },
                       )
                     }
@@ -502,19 +506,12 @@ internal fun VaultHomeContent(root: ProfilesViewModel, vault: OpenVault) {
                   }
                 } else {
                   VaultListPanel(
-                    profile, rows, visible, groups, query, filter, sort, asc, totp, vault.readOnly, busy, error, dockVisible,
-                    onQuery = listModel::search, onFilter = { filter = it }, onSort = { sort = when (sort) { EntrySort.Modified -> EntrySort.Title; EntrySort.Title -> EntrySort.Created; EntrySort.Created -> EntrySort.Modified }; asc = !asc },
-                    onGroup = { groupId = it; filter = EntryFilter.Group },
-                    onTag = { tag = it; filter = EntryFilter.Tag },
+                    visible, query, filter, sort, asc, totp, vault.readOnly, error, dockVisible && !searchActive,
+                    onQuery = listModel::search, onFilterClick = { showFilterSheet = true }, onSortClick = { showSortSheet = true },
                     onSelect = { selectedId = it; stack = stack + VaultRoute.Detail(it) },
-                    onEdit = { stack = stack + VaultRoute.Editor(it) },
-                    onDelete = { row, permanent -> listModel.delete(row, permanent) },
-                    onRestore = { listModel.restore(it) },
-                    onFavorite = { listModel.toggleFavorite(it) },
                     onRefresh = { listModel.refresh() },
                     onCreate = { stack = stack + VaultRoute.Editor() },
                     onGroups = { stack = stack + VaultRoute.Groups },
-                    onSettings = { stack = stack + VaultRoute.ChangePassword },
                     onEmptyRecycle = { listModel.emptyRecycle() },
                   )
                 }
@@ -546,10 +543,48 @@ internal fun VaultHomeContent(root: ProfilesViewModel, vault: OpenVault) {
           .clickable {
             haptics.tick()
             toast = null
-          }.padding(horizontal = 16.dp, vertical = 14.dp),
+          }.padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(message, color = c.text, style = ZvType.meta)
+      }
+    }
+    if (showFilterSheet) {
+      ZvSheet(tr("筛选分类", "Filter category"), { showFilterSheet = false }) {
+        ZvSectionTitle(tr("分类", "Category"))
+        ChipsWrap {
+          entryFilterOptions().forEach { (key, label) ->
+            ZvChip(label, filter == key, horizontalPadding = 12.dp) {
+              filter = key
+              showFilterSheet = false
+            }
+          }
+        }
+        ZvButton(tr("关闭", "Close"), { showFilterSheet = false }, secondary = true)
+      }
+    }
+    if (showSortSheet) {
+      ZvSheet(tr("排序方式", "Sort by"), { showSortSheet = false }) {
+        ZvSectionTitle(tr("排序字段", "Sort field"))
+        ChipsWrap {
+          listOf(
+            EntrySort.Modified to tr("最近修改", "Modified"),
+            EntrySort.Title to tr("标题", "Title"),
+            EntrySort.Created to tr("创建时间", "Created"),
+          ).forEach { (key, label) ->
+            ZvChip(label, sort == key, horizontalPadding = 12.dp) { sort = key }
+          }
+        }
+        ZvSectionTitle(tr("排序方向", "Order"))
+        ChipsWrap {
+          listOf(
+            false to tr("降序", "Descending"),
+            true to tr("升序", "Ascending"),
+          ).forEach { (value, label) ->
+            ZvChip(label, asc == value, horizontalPadding = 12.dp) { asc = value }
+          }
+        }
+        ZvButton(tr("完成", "Done"), { showSortSheet = false }, icon = ZvIcons.Check)
       }
     }
   }
@@ -793,50 +828,171 @@ private fun TabBar(
 }
 
 @Composable
+private fun emptyStateCopy(filter: EntryFilter, query: String): Pair<String, String> = when {
+  query.isNotBlank() -> tr("没有匹配的条目", "No matching entries") to tr("换一个关键词，或清除搜索。", "Try another keyword or clear the search.")
+  filter == EntryFilter.Recycle -> tr("回收站为空", "Trash is empty") to tr("被删除的条目会保留在这里。", "Deleted entries stay here.")
+  filter == EntryFilter.Favorites -> tr("还没有收藏", "No favorites yet") to tr("在条目详情中点击星标即可收藏。", "Star an entry to keep it here.")
+  filter == EntryFilter.Totp -> tr("还没有 2FA 条目", "No 2FA entries") to tr("添加 TOTP 验证器后会显示在这里。", "Add a TOTP secret to see codes here.")
+  filter == EntryFilter.Expired -> tr("没有过期条目", "No expired entries") to tr("过期提醒会显示在这里。", "Expired entries will appear here.")
+  filter == EntryFilter.Attachments -> tr("还没有附件", "No attachments") to tr("为条目添加附件后会显示在这里。", "Add a file to an entry to see it here.")
+  else -> tr("还没有条目", "No entries") to tr("创建一条保存账号与密码。", "Create one to store a login.")
+}
+
+@Composable
+private fun entryFilterOptions(): List<Pair<EntryFilter, String>> = listOf(
+  EntryFilter.All to tr("全部", "All"),
+  EntryFilter.Favorites to tr("收藏", "Favorites"),
+  EntryFilter.Totp to "2FA",
+  EntryFilter.Recycle to tr("回收站", "Trash"),
+  EntryFilter.Expired to tr("已过期", "Expired"),
+  EntryFilter.Attachments to tr("附件", "Files"),
+)
+
+private fun emptyStateIcon(filter: EntryFilter, query: String): ImageVector = when {
+  query.isNotBlank() -> ZvIcons.Search
+  filter == EntryFilter.Recycle -> ZvIcons.Delete
+  filter == EntryFilter.Favorites -> ZvIcons.StarOutline
+  filter == EntryFilter.Totp || filter == EntryFilter.Expired -> ZvIcons.Timer
+  filter == EntryFilter.Attachments -> ZvIcons.File
+  else -> ZvIcons.Vault
+}
+
+@Composable
+private fun entryFilterLabel(filter: EntryFilter): String =
+  entryFilterOptions().firstOrNull { it.first == filter }?.second ?: tr("全部", "All")
+
+@Composable
+private fun sortPillLabel(sort: EntrySort): String = when (sort) {
+  EntrySort.Modified -> tr("最近", "Recent")
+  EntrySort.Title -> tr("标题", "Title")
+  EntrySort.Created -> tr("创建", "Created")
+}
+
+@Composable
+private fun ToolbarPill(
+  label: String,
+  onClick: () -> Unit,
+  onClickLabel: String,
+  leadingIcon: ImageVector? = null,
+  trailingIcon: ImageVector? = null,
+  highlighted: Boolean = false,
+) {
+  val c = zvColors()
+  val haptics = rememberZvHaptics()
+  val fg = if (highlighted) c.actionSubtleText else c.text
+  val iconTint = if (highlighted) c.actionSubtleText else c.textSecondary
+  Box(
+    Modifier.defaultMinSize(minHeight = 48.dp).clip(ZvShape.pill)
+      .clickable(role = Role.Button, onClickLabel = onClickLabel) {
+        haptics.tick()
+        onClick()
+      },
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(
+      Modifier.height(40.dp).clip(ZvShape.pill)
+        .background(if (highlighted) c.actionSubtle else c.surface)
+        .border(1.dp, if (highlighted) c.actionSubtle else c.borderSubtle, ZvShape.pill)
+        .padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      if (leadingIcon != null) Icon(leadingIcon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+      Text(label, color = fg, style = ZvType.meta, maxLines = 1)
+      if (trailingIcon != null) Icon(trailingIcon, null, tint = iconTint, modifier = Modifier.size(16.dp))
+    }
+  }
+}
+
+@Composable
+private fun HideableFab(
+  visible: Boolean,
+  reduceMotion: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val hiddenModifier = if (visible) Modifier else Modifier.clearAndSetSemantics {}
+  AnimatedVisibility(
+    visible = visible,
+    modifier = modifier,
+    enter = if (reduceMotion) {
+      fadeIn(tween(100))
+    } else {
+      fadeIn(tween(140)) + scaleIn(
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        initialScale = 0.55f,
+        transformOrigin = TransformOrigin(1f, 1f),
+      )
+    },
+    exit = if (reduceMotion) {
+      fadeOut(tween(80))
+    } else {
+      fadeOut(tween(100)) + scaleOut(
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 520f),
+        targetScale = 0.55f,
+        transformOrigin = TransformOrigin(1f, 1f),
+      )
+    },
+  ) {
+    ZvFab(tr("新建", "New"), { if (visible) onClick() }, modifier = hiddenModifier)
+  }
+}
+
+@Composable
 private fun VaultListPanel(
-  profile: JSONObject, rowsSource: List<EntryRow>, visible: List<EntryRow>, groups: List<FfiGroup>,
-  query: String, filter: EntryFilter, sort: EntrySort, asc: Boolean, totp: Map<String, FfiTotpCode>,
-  readOnly: Boolean, busy: Boolean, error: String?, dockVisible: Boolean,
-  onQuery: (String) -> Unit, onFilter: (EntryFilter) -> Unit, onSort: () -> Unit,
-  onGroup: (String) -> Unit, onTag: (String) -> Unit, onSelect: (String) -> Unit, onEdit: (String) -> Unit,
-  onDelete: (EntryRow, Boolean) -> Unit, onRestore: (EntryRow) -> Unit, onFavorite: (EntryRow) -> Unit,
-  onRefresh: () -> Unit, onCreate: () -> Unit, onGroups: () -> Unit, onSettings: () -> Unit, onEmptyRecycle: () -> Unit,
+  visible: List<EntryRow>, query: String, filter: EntryFilter, sort: EntrySort, asc: Boolean, totp: Map<String, FfiTotpCode>,
+  readOnly: Boolean, error: String?, showFab: Boolean,
+  onQuery: (String) -> Unit, onFilterClick: () -> Unit, onSortClick: () -> Unit,
+  onSelect: (String) -> Unit, onRefresh: () -> Unit, onCreate: () -> Unit, onGroups: () -> Unit, onEmptyRecycle: () -> Unit,
 ) {
   val c = zvColors()
   val haptics = rememberZvHaptics()
   val reduceMotion = LocalReduceMotion.current
-  val fabBottom by animateDpAsState(
-    targetValue = if (dockVisible) 118.dp else 20.dp,
-    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 420f),
-    label = "fabBottom",
-  )
+  val listState = rememberLazyListState()
+  LaunchedEffect(query, filter, sort, asc) {
+    if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+      listState.scrollToItem(0)
+    }
+  }
   Column(Modifier.fillMaxSize()) {
     if (readOnly) Box(Modifier.padding(horizontal = 16.dp)) { ZvBanner(tr("只读模式已开启，修改操作不可用。", "Read-only mode is on.")) }
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Box(Modifier.padding(horizontal = 16.dp)) {
-        val filterChips = listOf(EntryFilter.All to tr("全部", "All"), EntryFilter.Favorites to tr("收藏", "Favorites"), EntryFilter.Totp to "2FA",
-          EntryFilter.Recycle to tr("回收站", "Trash"), EntryFilter.Expired to tr("已过期", "Expired"), EntryFilter.Attachments to tr("附件", "Files"))
-        Chips {
-          filterChips.forEach { (key, label) -> ZvChip(label, filter == key) { onFilter(key) } }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val fullRow = maxWidth >= 380.dp && fontScale <= 1.05f
+        val gap = 4.dp
+        Row(
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+          ToolbarPill(
+            leadingIcon = if (fullRow) ZvIcons.Filter else null,
+            label = entryFilterLabel(filter),
+            trailingIcon = ZvIcons.ArrowDown,
+            onClick = onFilterClick,
+            onClickLabel = tr("筛选分类", "Filter category"),
+            highlighted = filter != EntryFilter.All,
+          )
+          ZvIconButton(ZvIcons.Folder, tr("分组管理", "Groups"), onGroups)
+          ToolbarPill(
+            leadingIcon = if (fullRow) ZvIcons.Sort else null,
+            label = sortPillLabel(sort),
+            trailingIcon = if (asc) ZvIcons.ArrowUp else ZvIcons.ArrowDown,
+            onClick = onSortClick,
+            onClickLabel = tr("排序方式", "Sort by"),
+            highlighted = sort != EntrySort.Modified || asc,
+          )
+          Spacer(Modifier.weight(1f))
+          if (filter == EntryFilter.Recycle) ZvIconButton(ZvIcons.Delete, tr("清空回收站", "Empty trash"), onEmptyRecycle)
+          ZvIconButton(ZvIcons.Refresh, tr("刷新", "Refresh"), onRefresh)
         }
-      }
-      Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        ZvChip(if (filter == EntryFilter.Group) tr("分组筛选", "Group") else tr("分组", "Groups"), filter == EntryFilter.Group) { onGroups() }
-        ZvChip(when (sort) { EntrySort.Modified -> tr("最近修改", "Modified"); EntrySort.Title -> tr("标题", "Title"); EntrySort.Created -> tr("创建时间", "Created") },
-          false) { onSort() }
-        Icon(if (asc) ZvIcons.ArrowUp else ZvIcons.ArrowDown, null, tint = c.textMuted, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.weight(1f))
-        if (filter == EntryFilter.Recycle) ZvIconButton(ZvIcons.Delete, tr("清空回收站", "Empty trash"), onEmptyRecycle)
-        ZvIconButton(ZvIcons.Refresh, tr("刷新", "Refresh"), onRefresh)
       }
     }
     if (error != null) Box(Modifier.padding(horizontal = 16.dp)) { ZvBanner(error, true) }
     Box(Modifier.weight(1f).fillMaxWidth()) {
       LazyColumn(
-        Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -847,25 +1003,21 @@ private fun VaultListPanel(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Center,
             ) {
-              ZvEmpty(
-                if (query.isNotBlank()) tr("没有匹配的条目", "No matching entries") else tr("还没有条目", "No entries"),
-                if (query.isNotBlank()) tr("换一个关键词，或清除搜索。", "Try another keyword or clear the search.")
-                else tr("创建一条保存账号与密码。", "Create one to store a login."),
-              )
+              val (emptyTitle, emptyBody) = emptyStateCopy(filter, query)
+              ZvEmpty(emptyTitle, emptyBody, icon = emptyStateIcon(filter, query))
               if (query.isNotBlank()) ZvButton(tr("清除搜索", "Clear search"), { onQuery("") }, secondary = true)
-              else if (!readOnly) ZvButton(tr("新建条目", "New entry"), onCreate)
+              else if (filter == EntryFilter.All && !readOnly) ZvButton(tr("新建条目", "New entry"), onCreate)
             }
           }
         } else {
           items(visible, key = { it.id }, contentType = { "entry" }) { row ->
             Row(
-              Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(ZvShape.card).background(c.surface)
-                .border(1.dp, c.borderSubtle, ZvShape.card)
+              Modifier.fillMaxWidth().heightIn(min = 68.dp).zvCardSurface(c, ZvShape.card, ZvElevation.xs)
                 .clickable(enabled = true, onClick = {
                   haptics.tick()
                   onSelect(row.id)
                 })
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
               verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               EntryAvatar(row.displayTitle, row.isExpired, row.iconId, row.url)
@@ -889,9 +1041,15 @@ private fun VaultListPanel(
           }
         }
       }
-      if (!readOnly && visible.isNotEmpty()) ZvFab(
-        tr("新建", "New"), onCreate,
-        Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, end = 16.dp, bottom = fabBottom),
+      Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(44.dp)
+          .background(Brush.verticalGradient(listOf(Color.Transparent, c.background.copy(alpha = 0.92f), c.background))),
+      )
+      HideableFab(
+        visible = showFab && !readOnly && visible.isNotEmpty(),
+        reduceMotion = reduceMotion,
+        onClick = onCreate,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, end = 16.dp, bottom = 118.dp),
       )
     }
   }
@@ -914,13 +1072,16 @@ internal fun DetailScreen(
   Page(detail?.summary?.title?.ifBlank { "未命名条目" } ?: tr("条目", "Entry"), if (!embedded) onBack else null) {
     error?.let { ZvBanner(it, true) }
     detail?.let { d ->
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (d.summary.groupPath.isNotBlank()) ZvBadge(d.summary.groupPath, icon = ZvIcons.Folder)
-        if (d.summary.recycled) ZvBadge(tr("回收站", "Trash"), container = c.warningSubtle, content = c.warningSubtleText)
-        if (d.summary.isExpired) ZvBadge(tr("已过期", "Expired"), container = c.dangerSubtle, content = c.dangerSubtleText)
+      val hasBadges = d.summary.groupPath.isNotBlank() || d.summary.recycled || d.summary.isExpired
+      if (hasBadges) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (d.summary.groupPath.isNotBlank()) ZvBadge(d.summary.groupPath, icon = ZvIcons.Folder)
+          if (d.summary.recycled) ZvBadge(tr("回收站", "Trash"), container = c.warningSubtle, content = c.warningSubtleText)
+          if (d.summary.isExpired) ZvBadge(tr("已过期", "Expired"), container = c.dangerSubtle, content = c.dangerSubtleText)
+        }
       }
       if (d.summary.tags.isNotEmpty()) {
-        Chips { d.summary.tags.forEach { tag -> ZvBadge("#$tag") } }
+        ChipsWrap { d.summary.tags.forEach { tag -> ZvBadge("#$tag") } }
       }
       ZvCard(spacing = 0.dp) {
         if (!d.summary.username.isNullOrBlank()) {
@@ -940,7 +1101,7 @@ internal fun DetailScreen(
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp).horizontalScroll(rememberScrollState()),
           )
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           ZvButton(tr("复制密码", "Copy password"), { vm.copy("Password", "密码") }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Copy)
           ZvButton(tr("全屏大字", "Large text"), onLarge, Modifier.weight(1f), secondary = true, icon = ZvIcons.Password)
         }
@@ -953,7 +1114,7 @@ internal fun DetailScreen(
           val afterTotp = d.notes.isNotBlank() || extraFields.isNotEmpty() || d.attachments.isNotEmpty()
           val afterNotes = extraFields.isNotEmpty() || d.attachments.isNotEmpty()
           if (d.summary.url.isNotBlank()) {
-            ZvRow("URL", d.summary.url, tr("打开", "Open"), icon = ZvIcons.Link) { openUrl(context, d.summary.url) }
+            ZvRow(tr("网址", "URL"), d.summary.url, tr("打开", "Open"), icon = ZvIcons.Link) { openUrl(context, d.summary.url) }
             if (afterUrl) ZvDivider()
           }
           if (d.summary.hasTotp) {
@@ -1023,7 +1184,7 @@ internal fun DetailScreen(
       }
       if (d.summary.recycled) ZvButton(tr("恢复到根分组", "Restore to root"), { vm.restoreEntry { onChanged(); onBack() } }, icon = ZvIcons.Refresh)
       else {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           ZvButton(tr("编辑", "Edit"), onEdit, Modifier.weight(1f), icon = ZvIcons.Edit)
           ZvButton(tr("移入回收站", "Move to trash"), { vm.deleteEntry(false) { onChanged(); onBack() } }, Modifier.weight(1f), secondary = true, icon = ZvIcons.Delete)
         }

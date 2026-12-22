@@ -32,3 +32,5 @@
 | [0024-modern-ui-visual-refresh.md](0024-modern-ui-visual-refresh.md) | 已实现（待发布） | `0.8.0`（未递增） | 设计系统 2.2 视觉焕新：圆角/表面色、Rounded 图标、胶囊按钮、悬浮 Dock、卡片列表与分组设置、分段控件与强度条，80 组对比度门禁 + 55 项 JVM 单测 + 模拟器逐屏截图验收 |
 | [0025-generator-slider-and-ux-redesign.md](0025-generator-slider-and-ux-redesign.md) | 已实现（待发布） | `0.8.0`（未递增） | 生成器滑块支持真实拖拽并修复手势重启/坐标偏移；状态机取消旧任务；结果卡固定高度、操作前置、重新生成与快捷预设；三模式拖拽与预设实测 + Android 门禁通过 |
 | [0026-dynamic-ui-interactions.md](0026-dynamic-ui-interactions.md) | 已实现（待发布） | `0.8.0`（未递增） | 动态交互重构：悬浮 Dock 拖动切换与滚动收起、动态搜索、折叠标题、生成器固定分段拖动、根/Tab/路由/弹层平顺过渡、ZvHaptics 分级触觉与模拟器全流程验证 |
+| [0027-list-toolbar-fab-and-system-bar.md](0027-list-toolbar-fab-and-system-bar.md) | 已实现（待发布） | `0.9.1` | 新建按钮缩放显隐、单行分类/分组/排序工具栏（分类下拉面板、无横向滚动）、分类空态修正、底部系统横条适配 |
+| [0028-overall-design-consistency.md](0028-overall-design-consistency.md) | 已实现（待发布） | `0.9.1` | 全站视觉与对齐一致性：卡片表面/描边次级按钮/填充输入/16dp 栅格/选项换行/键值行/空态图标 |
